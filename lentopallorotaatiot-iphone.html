@@ -1,0 +1,2796 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />\n  <meta name="apple-mobile-web-app-capable" content="yes" />\n  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />\n  <meta name="theme-color" content="#0f172a" />
+  <title>U15 Lentopallorotaatiot – Animaatio ja taktiikkanäkymä</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    * {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    /* Kenttäpinta: parketti- ja kumipintainen lentopallokenttä */
+    .court-surface {
+      background:
+        radial-gradient(circle at 50% 24%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 65%),
+        linear-gradient(180deg, #d97736 0%, #c66323 100%);
+    }
+
+    /* Pelaajamerkin sulava siirtymä */
+    .player-node {
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+      will-change: left, top, transform;
+    }
+
+    .player-node:hover {
+      transform: translate(-50%, -50%) scale(1.08);
+      z-index: 30;
+    }
+
+    /* Pieni pulssi aktiivisesti liikkuvalle pelaajalle */
+    @keyframes softPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.55); }
+      50% { box-shadow: 0 0 0 8px rgba(255, 255, 255, 0); }
+    }
+
+    .moving-ring {
+      animation: softPulse 1.6s infinite;
+    }
+
+    /* Raahattavat kahvat rotaatioeditorissa */
+    .editor-draggable {
+      touch-action: none;
+      user-select: none;
+      cursor: grab;
+    }
+
+    .editor-draggable:active {
+      cursor: grabbing;
+      z-index: 40;
+    }
+
+    html { -webkit-text-size-adjust: 100%; }
+    body { overflow-x: hidden; }
+    button, select, input { -webkit-tap-highlight-color: transparent; }
+    button { touch-action: manipulation; }
+    input[type="range"] { min-height: 36px; }
+    @media (max-width: 640px) {
+      body { padding-bottom: env(safe-area-inset-bottom); }
+      #app > header { position: relative; top: auto; }
+      #app > header > div:first-child { align-items: flex-start; }
+      #app > header > div:first-child > div:last-child { min-width: 0; }
+      #app > header h1 { font-size: 1.05rem; line-height: 1.3; }
+      #app > header p { font-size: .72rem; line-height: 1.4; }
+      #app > header button { min-height: 40px; font-size: .72rem; }
+      #role-legend-bar { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; padding-bottom: 4px; scrollbar-width: thin; }
+      #role-legend-bar > * { flex: 0 0 auto; }
+      #app > header > div:nth-child(2) { align-items: stretch; }
+      #app > header > div:nth-child(2) > div:last-child { width: 100%; }
+      #app > header > div:nth-child(2) > div:last-child > div { flex: 1 1 auto; justify-content: center; }
+      #app > header [data-label-mode] { padding-left: .4rem; padding-right: .4rem; font-size: .67rem; }
+      main { padding-left: .65rem !important; padding-right: .65rem !important; padding-top: .75rem !important; }
+      main > section, main > div > section { padding: .8rem !important; border-radius: 1rem; }
+      #rotation-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+      #rotation-tabs > button { min-width: 0; padding: .5rem .15rem; }
+      #rotation-order-hint { font-size: .62rem; text-align: right; }
+      #court-heading { font-size: 1.05rem; }
+      #court-subheading { line-height: 1.45; }
+      #single-court-wrapper, #compare-court-wrapper { width: 100%; }
+      #single-court-wrapper > div:first-child { width: 100%; }
+      #toast-banner { left: .75rem; right: .75rem; bottom: calc(.75rem + env(safe-area-inset-bottom)); max-width: none; }
+      #roster-modal, #editor-modal { padding: max(.5rem, env(safe-area-inset-top)) .5rem max(.5rem, env(safe-area-inset-bottom)); }
+      #roster-modal > div, #editor-modal > div { max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 1rem); overflow-y: auto; }
+      #editor-modal .grid.grid-cols-3 { gap: .2rem; }
+      #editor-modal input[type="number"] { width: 2rem; }
+    }
+    @media (max-width: 380px) {
+      #header-libero-target-wrap { max-width: 100%; }
+      #header-libero-target { max-width: 190px; }
+      #app > header button { padding-left: .55rem; padding-right: .55rem; }
+      #rotation-tabs > button { font-size: .78rem; }
+      #mode-syotto, #mode-vastaanotto { padding-left: .45rem; padding-right: .45rem; font-size: .75rem; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+    }
+\n  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased selection:bg-amber-400 selection:text-slate-950">
+  <div id="app" class="min-h-screen flex flex-col">
+    <!-- Yläpalkki -->
+    <header class="border-b border-slate-800 bg-slate-900/95 backdrop-blur sticky top-0 z-40">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center text-slate-950 font-extrabold shadow-lg shadow-orange-600/20">
+            U15
+          </div>
+          <div>
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white">
+              Lentopallon rotaatiot &amp; liikkeet
+            </h1>
+            <p class="text-xs sm:text-sm text-slate-400">
+              Ruutuvihon kaaviot, animaatio, libero &amp; oma rotaatioeditori • Rotaatiot: 1 → 6 → 5 → 4 → 3 → 2
+            </p>
+          </div>
+        </div>
+
+        <!-- Selkeät päätoimintopainikkeet -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            id="btn-toggle-libero"
+            type="button"
+            aria-pressed="true"
+            class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-yellow-400 hover:bg-yellow-300 text-slate-950 border border-yellow-200 shadow-md shadow-yellow-400/20 transition flex items-center gap-1.5 cursor-pointer"
+          >
+            <span>🛡️</span>
+            <span id="btn-toggle-libero-text">Libero: PÄÄLLÄ</span>
+          </button>
+
+          <button
+            id="btn-open-roster"
+            type="button"
+            class="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 border border-emerald-300 shadow-md shadow-emerald-500/20 transition flex items-center gap-1.5 cursor-pointer"
+          >
+            <span>👥</span>
+            <span>Pelaajien nimet &amp; vaihtopenkki</span>
+          </button>
+
+          <button
+            id="btn-open-editor-new"
+            type="button"
+            class="px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 shadow-md shadow-sky-500/20 transition flex items-center gap-1.5 cursor-pointer"
+          >
+            <span>+</span>
+            <span>Uusi rotaatio</span>
+          </button>
+
+          <button
+            id="btn-open-editor-edit"
+            type="button"
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center gap-1.5 cursor-pointer"
+          >
+            <span>✎</span>
+            <span>Muokkaa tämän kuvion reittejä</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Kokoonpanon näyttötapa, libero-vaihto ja pelipaikkaselitteet -->
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 pb-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/70 pt-2.5">
+        <div id="role-legend-bar" class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
+          <!-- Täytetään dynaamisesti -->
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Pikavalinta liberon automaattivaihdolle -->
+          <div id="header-libero-target-wrap" class="flex items-center gap-1.5 text-xs bg-slate-950/90 border border-yellow-400/35 rounded-xl px-2.5 py-1">
+            <span class="text-yellow-300 font-semibold">Vaihto:</span>
+            <select
+              id="header-libero-target"
+              aria-label="Liberon automaattivaihto"
+              class="bg-transparent text-yellow-100 font-bold text-xs focus:outline-none cursor-pointer"
+            >
+              <option value="both" class="bg-slate-900 text-white">Molemmat (KT1 &amp; KT2)</option>
+              <option value="KT2" class="bg-slate-900 text-white">Vain KT2</option>
+              <option value="KT1" class="bg-slate-900 text-white">Vain KT1</option>
+            </select>
+          </div>
+
+          <div class="flex items-center gap-1.5 text-xs bg-slate-950/90 border border-slate-800 rounded-xl p-1">
+            <span class="px-2 text-slate-400 hidden sm:inline">Kentällä näkyy:</span>
+            <button type="button" data-label-mode="role" class="label-mode-btn px-2 py-1 rounded-lg cursor-pointer transition">Pelipaikka</button>
+            <button type="button" data-label-mode="both" class="label-mode-btn px-2 py-1 rounded-lg cursor-pointer transition">Nimi + paikka</button>
+            <button type="button" data-label-mode="name" class="label-mode-btn px-2 py-1 rounded-lg cursor-pointer transition">Pelkkä nimi</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Ilmoitusbanneri -->
+    <div id="toast-banner" class="hidden fixed bottom-5 right-5 z-50 max-w-sm bg-slate-900 border border-amber-400/50 text-slate-100 px-4 py-3 rounded-2xl shadow-2xl text-sm flex items-center gap-3">
+      <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0"></span>
+      <span id="toast-text"></span>
+    </div>
+
+    <!-- Pääsisältö -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+      <!-- Ohjauspalkki: Rotaatiot + Syöttö/Vastaanotto -->
+      <section class="bg-slate-900/80 border border-slate-800 rounded-2xl p-3.5 sm:p-4 shadow-xl">
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <!-- Rotaatiovalitsin (1, 6, 5, 4, 3, 2 + omat rotaatiot) -->
+          <div class="space-y-1.5 flex-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Valitse rotaatio (1, 6, 5, 4, 3, 2 sekä omat kuviot)
+              </span>
+              <span id="rotation-order-hint" class="text-[11px] text-amber-300/90 font-medium"></span>
+            </div>
+            <div id="rotation-tabs" class="flex flex-wrap gap-1.5 sm:gap-2" role="tablist" aria-label="Rotaatiot">
+              <!-- Täytetään JS:llä -->
+            </div>
+          </div>
+
+          <!-- Syöttö / Vastaanotto -kytkin -->
+          <div class="space-y-1.5 lg:min-w-[330px]">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 block">
+              Pelitilanne
+            </span>
+            <div class="grid grid-cols-2 gap-1.5 bg-slate-950 p-1.5 rounded-xl border border-slate-800">
+              <button
+                id="mode-syotto"
+                type="button"
+                class="mode-btn px-3.5 py-2.5 rounded-lg text-sm font-bold transition flex items-center justify-center gap-2 cursor-pointer"
+                aria-pressed="true"
+              >
+                <span>🏐</span>
+                <span>SYÖTTÖ</span>
+              </button>
+              <button
+                id="mode-vastaanotto"
+                type="button"
+                class="mode-btn px-3.5 py-2.5 rounded-lg text-sm font-bold transition flex items-center justify-center gap-2 cursor-pointer"
+                aria-pressed="false"
+              >
+                <span>🛡️</span>
+                <span>VASTAANOTTO</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Kenttä + Taktiikkapaneeli -->
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <!-- Vasen/keskiosa: Kenttä ja animaatiokontrollit -->
+        <section class="xl:col-span-7 bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4">
+          <!-- Otsikko ja tilamerkki -->
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 id="court-heading" class="text-lg sm:text-xl font-bold text-white">
+                  Rotaatio 1 – SYÖTTÖ
+                </h2>
+                <span id="phase-badge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                  Lähtömuodostelma
+                </span>
+                <span id="libero-status-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-yellow-400/20 text-yellow-200 border border-yellow-400/40">
+                  Libero kentällä
+                </span>
+                <span id="custom-rot-badge" class="hidden px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-500/20 text-purple-200 border border-purple-400/30">
+                  Oma kuvio
+                </span>
+              </div>
+              <p id="court-subheading" class="text-xs sm:text-sm text-slate-400 mt-0.5">
+                Etukenttä (paikat 4, 3, 2) ylhäällä verkon vieressä • Takakenttä (paikat 5, 6, 1) alhaalla
+              </p>
+            </div>
+
+            <!-- Rinnakkaisnäkymän kytkin -->
+            <button
+              id="toggle-both-modes"
+              type="button"
+              class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer"
+            >
+              Näytä Syöttö &amp; Vastaanotto rinnakkain
+            </button>
+          </div>
+
+          <!-- Yhden kentän näkymä -->
+          <div id="single-court-wrapper" class="space-y-3">
+            <div class="relative w-full max-w-[540px] mx-auto aspect-[4/4.35] rounded-2xl overflow-hidden border-2 border-slate-600 shadow-2xl court-surface select-none">
+              <!-- Ulompi vapaa-alue / rajaviivat -->
+              <div class="absolute inset-[7%] sm:inset-[8%] border-[3px] border-white/95 rounded-sm pointer-events-none">
+                <!-- 3 metrin hyökkäysraja -->
+                <div
+                  class="absolute left-0 right-0 border-t-[2.5px] border-white/85"
+                  style="top: 38%;"
+                ></div>
+
+                <!-- Paikkojen 1–6 numeromerkinnät -->
+                <div class="absolute top-[10%] left-[16.6%] -translate-x-1/2 -translate-y-1/2 text-white/35 font-extrabold text-xl sm:text-2xl">
+                  4
+                </div>
+                <div class="absolute top-[10%] left-[50%] -translate-x-1/2 -translate-y-1/2 text-white/35 font-extrabold text-xl sm:text-2xl">
+                  3
+                </div>
+                <div class="absolute top-[10%] left-[83.3%] -translate-x-1/2 -translate-y-1/2 text-white/35 font-extrabold text-xl sm:text-2xl">
+                  2
+                </div>
+
+                <div class="absolute top-[69%] left-[16.6%] -translate-x-1/2 -translate-y-1/2 text-white/35 font-extrabold text-xl sm:text-2xl">
+                  5
+                </div>
+                <div class="absolute top-[69%] left-[50%] -translate-x-1/2 -translate-y-1/2 text-white/35 font-extrabold text-xl sm:text-2xl">
+                  6
+                </div>
+                <div class="absolute top-[69%] left-[83.3%] -translate-x-1/2 -translate-y-1/2 text-white/35 font-extrabold text-xl sm:text-2xl">
+                  1
+                </div>
+
+                <!-- Etukenttä ja takakenttä -->
+                <div class="absolute top-[25%] right-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-white/55 bg-slate-950/25 px-1.5 py-0.5 rounded">
+                  Etukenttä
+                </div>
+                <div class="absolute bottom-2 right-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-white/55 bg-slate-950/25 px-1.5 py-0.5 rounded">
+                  Takakenttä
+                </div>
+              </div>
+
+              <!-- VERKKO / KESKIRAJA ylhäällä -->
+              <div class="absolute top-[7%] sm:top-[8%] left-[4%] right-[4%] z-20 pointer-events-none">
+                <div class="bg-slate-900/90 text-white border-y-2 border-white py-1 px-3 rounded-md shadow-lg flex items-center justify-between text-[11px] sm:text-xs font-extrabold tracking-widest uppercase">
+                  <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+                  <span>VERKKO / KESKIRAJA</span>
+                  <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+                </div>
+              </div>
+
+              <!-- SVG-nuolikerros -->
+              <svg
+                id="arrows-svg"
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+                class="absolute inset-0 w-full h-full z-10 pointer-events-none transition-opacity duration-300"
+              >
+                <defs id="arrow-markers"></defs>
+                <g id="arrows-group"></g>
+              </svg>
+
+              <!-- Pelaajamerkit -->
+              <div id="players-layer" class="absolute inset-0 z-20"></div>
+            </div>
+
+            <!-- Aikajana / Liukusäädin -->
+            <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2">
+              <div class="flex items-center justify-between text-xs text-slate-400">
+                <span class="font-medium text-slate-300">Animaation vaihe:</span>
+                <span id="progress-label" class="font-mono text-amber-300 font-semibold">0% (Alkupaikka)</span>
+              </div>
+              <input
+                id="timeline-slider"
+                type="range"
+                min="0"
+                max="100"
+                value="0"
+                class="w-full accent-amber-400 cursor-pointer h-2 bg-slate-800 rounded-lg"
+                aria-label="Animaation eteneminen"
+              />
+              <div class="flex justify-between text-[11px] text-slate-500">
+                <span>1. Alkupaikka (0 %)</span>
+                <span>2. Kaari / Välietappi</span>
+                <span>3. Loppupaikka (100 %)</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Rinnakkaisnäkymä -->
+          <div id="compare-court-wrapper" class="hidden grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-emerald-300">SYÖTTÖ</span>
+                <span class="text-[11px] text-slate-400" id="compare-rot-label-1">Rotaatio 1</span>
+              </div>
+              <div id="mini-court-syotto" class="relative w-full aspect-[4/4.2] rounded-xl overflow-hidden border border-slate-700 court-surface"></div>
+            </div>
+            <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-sky-300">VASTAANOTTO</span>
+                <span class="text-[11px] text-slate-400" id="compare-rot-label-2">Rotaatio 1</span>
+              </div>
+              <div id="mini-court-vastaanotto" class="relative w-full aspect-[4/4.2] rounded-xl overflow-hidden border border-slate-700 court-surface"></div>
+            </div>
+          </div>
+
+          <!-- Toistokontrollit -->
+          <div class="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                id="btn-play-pause"
+                type="button"
+                class="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm shadow-lg shadow-amber-400/20 transition flex items-center gap-2 cursor-pointer"
+              >
+                <span id="play-icon">▶</span>
+                <span id="play-text">Toista</span>
+              </button>
+
+              <button
+                id="btn-replay"
+                type="button"
+                class="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-sm border border-slate-700 transition cursor-pointer"
+                title="Aloita alusta"
+              >
+                ↺ Alkuun
+              </button>
+
+              <button
+                id="btn-step-start"
+                type="button"
+                class="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs sm:text-sm border border-slate-700 transition cursor-pointer"
+              >
+                Lähtöön
+              </button>
+
+              <button
+                id="btn-step-end"
+                type="button"
+                class="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs sm:text-sm border border-slate-700 transition cursor-pointer"
+              >
+                Loppuun
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <!-- Reittiviivojen näyttö -->
+              <button
+                id="btn-toggle-arrows"
+                type="button"
+                class="px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-500/20 text-indigo-200 border border-indigo-400/40 hover:bg-indigo-500/30 transition cursor-pointer"
+                aria-pressed="true"
+              >
+                ↗ Reittiviivat: Näkyvissä
+              </button>
+
+              <!-- Nopeuden valinta (0.5x, 1x, 1.5x) -->
+              <div class="flex items-center bg-slate-950 border border-slate-800 rounded-xl p-1 text-xs">
+                <span class="px-2 text-slate-400">Nopeus:</span>
+                <button type="button" data-speed="0.5" class="speed-btn px-2 py-1 rounded-lg text-slate-300 hover:bg-slate-800 cursor-pointer">0.5x</button>
+                <button type="button" data-speed="1" class="speed-btn px-2 py-1 rounded-lg bg-slate-800 text-amber-300 font-bold cursor-pointer">1x</button>
+                <button type="button" data-speed="1.5" class="speed-btn px-2 py-1 rounded-lg text-slate-300 hover:bg-slate-800 cursor-pointer">1.5x</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Oikea sarakeryhmä: Taktiikkamuistiinpanot, vaihtopenkki ja varmuuskopiointi -->
+        <aside class="xl:col-span-5 space-y-5">
+          <!-- Taktiikkatiivistelmä -->
+          <section class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold uppercase tracking-wider text-amber-300">
+                Taktiikkamuistiinpano
+              </span>
+              <span id="tactic-mode-pill" class="px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700">
+                Rotaatio 1 • Syöttö
+              </span>
+            </div>
+
+            <h3 id="tactic-title" class="text-lg font-bold text-white"></h3>
+            <p id="tactic-summary" class="text-sm text-slate-300 leading-relaxed"></p>
+
+            <!-- Yksittäiset pelaajaliikkeet -->
+            <div class="pt-1">
+              <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                Pelaajien siirtymät ja tehtävät
+              </h4>
+              <ul id="movement-list" class="space-y-2 text-xs sm:text-sm"></ul>
+            </div>
+          </section>
+
+          <!-- Vaihtopenkki (8 paikkaa) -->
+          <section class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="w-6 h-6 rounded-lg bg-emerald-400/15 border border-emerald-400/30 text-emerald-300 flex items-center justify-center text-xs font-bold">
+                  8
+                </span>
+                <h3 class="text-sm font-bold text-white">
+                  Vaihtopenkki (8 paikkaa)
+                </h3>
+              </div>
+              <button
+                id="btn-edit-bench-quick"
+                type="button"
+                class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 transition cursor-pointer"
+              >
+                ✎ Muokkaa
+              </button>
+            </div>
+            <div id="bench-overview-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              <!-- Täytetään dynaamisesti -->
+            </div>
+          </section>
+
+          <!-- Kaaviohuomiot + Tallennus / Varmuuskopiointi -->
+          <section class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-3.5">
+            <div class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg bg-amber-400/15 border border-amber-400/30 text-amber-300 flex items-center justify-center text-xs font-bold">
+                i
+              </span>
+              <h3 class="text-sm font-bold text-white">
+                Huomioita ruutuvihon kaaviosta &amp; varmuuskopiointi
+              </h3>
+            </div>
+            <p id="ambiguity-note" class="text-xs sm:text-sm text-slate-300 leading-relaxed"></p>
+
+            <div class="pt-2 border-t border-slate-800 flex flex-wrap gap-2">
+              <button
+                id="btn-export-json"
+                type="button"
+                class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer"
+              >
+                ⬇ Vie JSON
+              </button>
+              <label class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+                ⬆ Tuo JSON
+                <input id="input-import-json" type="file" accept=".json,application/json" class="hidden" />
+              </label>
+              <button
+                id="btn-reset-defaults"
+                type="button"
+                class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-950/60 hover:bg-rose-900/60 text-rose-200 border border-rose-800/60 transition cursor-pointer ml-auto"
+              >
+                Palauta oletuskaaviot
+              </button>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <!-- MODAALI 1: PELAAJIEN NIMET, NUMEROT, LIBERO & 8 VAIHTOPELAAJAA -->
+  <div id="roster-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto">
+    <div class="max-w-3xl mx-auto bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden my-4">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-bold text-white">Pelaajien nimet, libero &amp; vaihtopenkki (8 paikkaa)</h2>
+          <p class="text-xs text-slate-400">Muokkaa aloittavien pelipaikkojen nimiä, liberon automaattivaihtoa sekä 8 vaihtopelaajaa.</p>
+        </div>
+        <button id="btn-close-roster" type="button" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold cursor-pointer">✕</button>
+      </div>
+
+      <div class="p-5 space-y-5">
+        <div>
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">Aloittavat pelipaikat &amp; Libero</h3>
+          <div id="roster-inputs-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <!-- Täytetään JS:llä -->
+          </div>
+        </div>
+
+        <!-- Libero-asetukset kokoonpanossa -->
+        <div class="p-3.5 rounded-xl bg-yellow-400/10 border border-yellow-400/35 space-y-3 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <span class="w-8 h-8 rounded-full border-2 border-slate-950 bg-yellow-400 text-slate-950 flex items-center justify-center text-xs font-black">L</span>
+              <div>
+                <div class="text-sm font-bold text-yellow-200">Libero (L) – Automaattivaihto takakentällä</div>
+                <div class="text-[11px] text-slate-300">Vaihtuu automaattisesti takakentällä olevan keskipelaajan tilalle (KT1 aloittaa R1:ssä edessä, KT2 takana). <strong>Libero ei syötä koskaan.</strong></div>
+              </div>
+            </div>
+            <label class="inline-flex items-center gap-2 cursor-pointer font-bold text-yellow-200">
+              <input id="modal-libero-enabled" type="checkbox" class="w-4 h-4 accent-yellow-400 cursor-pointer" />
+              <span>Libero PÄÄLLÄ</span>
+            </label>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+            <div>
+              <label for="modal-libero-target" class="block text-[11px] font-semibold text-slate-300 mb-1">
+                Automaattinen vaihto:
+              </label>
+              <select
+                id="modal-libero-target"
+                class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-yellow-400"
+              >
+                <option value="both">Molemmat (KT1 &amp; KT2)</option>
+                <option value="KT2">Vain KT2 (Rotaatio 1 &amp; 6)</option>
+                <option value="KT1">Vain KT1 (Rotaatio 4 &amp; 3)</option>
+              </select>
+            </div>
+
+            <div class="flex flex-col justify-center">
+              <div class="text-xs text-yellow-100 bg-slate-900/90 border border-yellow-400/30 rounded-lg p-2.5 leading-snug">
+                <strong>Sääntö:</strong> Libero ei syötä koskaan. Kun takakentän KT on syöttövuorossa (Rotaatio 5: KT1, Rotaatio 2: KT2), KT syöttää itse ja libero palaa kentälle vastaanotossa.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Vaihtopelaajat (8 paikkaa) -->
+        <div class="p-3.5 rounded-xl bg-emerald-500/5 border border-emerald-500/25 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-emerald-300">Vaihtopelaajat (8 paikkaa)</h3>
+              <p class="text-[11px] text-slate-400">Syötä pelinumero (#), pelaajan nimi ja pelipaikka/rooli (esim. P, H, YP, KT, L).</p>
+            </div>
+            <span class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[11px] font-semibold border border-emerald-500/30">
+              8 vaihtopelaajapaikkaa
+            </span>
+          </div>
+          <div id="bench-inputs-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <!-- Täytetään JS:llä -->
+          </div>
+        </div>
+
+        <!-- Näyttötavan valinta -->
+        <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span class="text-slate-300 font-medium">Kentällä näkyvä merkintä:</span>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" data-label-mode="role" class="modal-label-btn px-2.5 py-1.5 rounded-lg cursor-pointer">Pelipaikka</button>
+            <button type="button" data-label-mode="both" class="modal-label-btn px-2.5 py-1.5 rounded-lg cursor-pointer">Nimi + paikka</button>
+            <button type="button" data-label-mode="name" class="modal-label-btn px-2.5 py-1.5 rounded-lg cursor-pointer">Pelkkä nimi</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 bg-slate-950/80 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <button id="btn-clear-roster-names" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">
+          Tyhjennä nimet &amp; vaihtopelaajat
+        </button>
+        <button id="btn-save-roster" type="button" class="px-5 py-2 rounded-xl text-sm font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-lg cursor-pointer">
+          Tallenna ja sulje
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAALI 2: ROTAATIOEDITORI (UUSI TAI MUOKKAA) -->
+  <div id="editor-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm p-2 sm:p-5 overflow-y-auto">
+    <div class="max-w-5xl mx-auto bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden my-2">
+      <!-- Editorin yläpalkki -->
+      <div class="px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 id="editor-modal-title" class="text-lg font-bold text-white">Rakenna uusi rotaatio</h2>
+          <p class="text-xs text-slate-400">Raahaa pelaajia suoraan kentällä tai säädä lähtö-, kaari- (mid) ja loppupisteitä.</p>
+        </div>
+        <button id="btn-close-editor" type="button" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold cursor-pointer">✕</button>
+      </div>
+
+      <div class="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- Vasen puoli: Interaktiivinen raahauskenttä -->
+        <div class="lg:col-span-7 space-y-3">
+          <!-- Raahattavan pisteen valinta -->
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950/90 border border-slate-800 p-2 rounded-xl">
+            <span class="text-xs font-semibold text-slate-300 px-1">Muokattava piste:</span>
+            <div class="flex flex-wrap gap-1.5 text-xs">
+              <button type="button" data-edit-point="start" class="edit-point-btn px-2.5 py-1.5 rounded-lg font-bold cursor-pointer">
+                1. Lähtö (start)
+              </button>
+              <button type="button" data-edit-point="mid" class="edit-point-btn px-2.5 py-1.5 rounded-lg font-bold cursor-pointer">
+                2. Kaari (mid)
+              </button>
+              <button type="button" data-edit-point="end" class="edit-point-btn px-2.5 py-1.5 rounded-lg font-bold cursor-pointer">
+                3. Loppu (end)
+              </button>
+              <button type="button" data-edit-point="all" class="edit-point-btn px-2.5 py-1.5 rounded-lg font-bold cursor-pointer">
+                Kaikki pisteet
+              </button>
+            </div>
+          </div>
+
+          <!-- Editorikenttä -->
+          <div id="editor-court" class="relative w-full max-w-[480px] mx-auto aspect-[4/4.35] rounded-2xl overflow-hidden border-2 border-slate-500 shadow-2xl court-surface select-none">
+            <div class="absolute inset-[7%] sm:inset-[8%] border-[3px] border-white/95 rounded-sm pointer-events-none">
+              <div class="absolute left-0 right-0 border-t-[2.5px] border-white/85" style="top: 38%;"></div>
+              <div class="absolute top-[10%] left-[16.6%] -translate-x-1/2 -translate-y-1/2 text-white/30 font-extrabold text-xl">4</div>
+              <div class="absolute top-[10%] left-[50%] -translate-x-1/2 -translate-y-1/2 text-white/30 font-extrabold text-xl">3</div>
+              <div class="absolute top-[10%] left-[83.3%] -translate-x-1/2 -translate-y-1/2 text-white/30 font-extrabold text-xl">2</div>
+              <div class="absolute top-[69%] left-[16.6%] -translate-x-1/2 -translate-y-1/2 text-white/30 font-extrabold text-xl">5</div>
+              <div class="absolute top-[69%] left-[50%] -translate-x-1/2 -translate-y-1/2 text-white/30 font-extrabold text-xl">6</div>
+              <div class="absolute top-[69%] left-[83.3%] -translate-x-1/2 -translate-y-1/2 text-white/30 font-extrabold text-xl">1</div>
+            </div>
+
+            <!-- VERKKO -->
+            <div class="absolute top-[7%] sm:top-[8%] left-[4%] right-[4%] z-10 pointer-events-none">
+              <div class="bg-slate-900/90 text-white border-y-2 border-white py-1 px-3 rounded-md text-center text-[11px] font-extrabold tracking-widest uppercase">
+                VERKKO / KESKIRAJA
+              </div>
+            </div>
+
+            <!-- Editorin reittiviivat -->
+            <svg id="editor-svg" viewBox="0 0 100 100" preserveAspectRatio="none" class="absolute inset-0 w-full h-full z-10 pointer-events-none">
+              <defs id="editor-arrow-markers"></defs>
+              <g id="editor-paths-group"></g>
+            </svg>
+
+            <!-- Editorin raahattavat pelimerkit -->
+            <div id="editor-handles-layer" class="absolute inset-0 z-20"></div>
+          </div>
+
+          <!-- Pikatoiminnot editorikentälle -->
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap gap-1.5">
+              <button id="btn-editor-copy-start-to-end" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer">
+                Kopioi lähtö → loppuun
+              </button>
+              <button id="btn-editor-reset-mid" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer">
+                Suorista kaaret
+              </button>
+            </div>
+            <button id="btn-editor-preview" type="button" class="px-3 py-1.5 rounded-lg bg-indigo-500/25 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 font-semibold cursor-pointer">
+              ▶ Esikatsele animaatio
+            </button>
+          </div>
+        </div>
+
+        <!-- Oikea puoli: Rotaation asetukset, koordinaatit & tehtävät -->
+        <div class="lg:col-span-5 space-y-3.5">
+          <div>
+            <label for="editor-rot-name" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
+              Rotaation nimi
+            </label>
+            <input
+              id="editor-rot-name"
+              type="text"
+              placeholder="Esim. Rotaatio 7 tai Oma kuvio"
+              class="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
+            />
+          </div>
+
+          <div>
+            <span class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
+              Muokattava tilanne
+            </span>
+            <div class="grid grid-cols-2 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+              <button type="button" id="editor-mode-syotto" class="py-2 rounded-lg text-xs font-bold cursor-pointer">
+                🏐 SYÖTTÖ
+              </button>
+              <button type="button" id="editor-mode-vastaanotto" class="py-2 rounded-lg text-xs font-bold cursor-pointer">
+                🛡️ VASTAANOTTO
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label for="editor-scenario-title" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
+              Kuvion otsikko
+            </label>
+            <input
+              id="editor-scenario-title"
+              type="text"
+              placeholder="Esim. Rotaatio 7 – Vastaanotto"
+              class="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
+            />
+          </div>
+
+          <div>
+            <label for="editor-scenario-summary" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
+              Taktiikkamuistiinpano
+            </label>
+            <textarea
+              id="editor-scenario-summary"
+              rows="2"
+              placeholder="Kirjoita ohjeet vastaanotosta, passipaikasta ja siirtymistä..."
+              class="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
+            ></textarea>
+          </div>
+
+          <!-- Pelaajakohtaiset tehtävät ja koordinaatit -->
+          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2">
+            <div class="text-xs font-semibold text-slate-300">Pelaajien tehtävät ja koordinaatit (X, Y %):</div>
+            <div id="editor-player-notes" class="space-y-2 max-h-56 overflow-y-auto pr-1">
+              <!-- Täytetään JS:llä -->
+            </div>
+          </div>
+
+          <div class="pt-2 flex flex-wrap items-center justify-between gap-2">
+            <button
+              id="btn-delete-custom-rot"
+              type="button"
+              class="hidden px-3 py-2 rounded-xl text-xs font-semibold bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-800 cursor-pointer"
+            >
+              Poista rotaatio
+            </button>
+            <div class="flex gap-2 ml-auto">
+              <button
+                id="btn-cancel-editor"
+                type="button"
+                class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+              >
+                Peruuta
+              </button>
+              <button
+                id="btn-save-editor"
+                type="button"
+                class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg cursor-pointer"
+              >
+                Tallenna rotaatio
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * U15 Lentopallorotaatioiden animaatio-, kokoonpano- ja editorisovellus.
+     * Sisältää ruutuvihon kuvan mukaiset rotaatiot 1, 6, 5, 4, 3 ja 2 (Syöttö & Vastaanotto),
+     * Libero (L) -automaattivaihdon (KT1 aloittaa edessä, KT2 takana; Libero ei syötä koskaan),
+     * pelaajien nimien/numeroiden ja 8 vaihtopelaajan muokkauksen sekä raahattavan rotaatioeditorin.
+     */
+
+    const STORAGE_KEYS = {
+      ROSTER: 'u15_vb_roster_v7',
+      BENCH: 'u15_vb_bench_v7',
+      LABEL_MODE: 'u15_vb_label_mode_v7',
+      CUSTOM_ROTATIONS: 'u15_vb_custom_rotations_v7',
+      OVERRIDDEN_DEFAULTS: 'u15_vb_overridden_defaults_v7',
+      LIBERO_SETTINGS: 'u15_vb_libero_v7'
+    };
+
+    const BENCH_SLOTS_COUNT = 8;
+    const DEFAULT_BENCH = Array.from({ length: BENCH_SLOTS_COUNT }, () => ({
+      number: '',
+      name: '',
+      role: ''
+    }));
+
+    const ROLE_META = {
+      P: {
+        label: 'P',
+        subLabel: '',
+        fullName: 'Passari',
+        bgClass: 'bg-rose-600 text-white border-rose-200',
+        ringColor: '#fb7185',
+        arrowColor: '#fb7185'
+      },
+      H: {
+        label: 'H',
+        subLabel: '',
+        fullName: 'Hakkuri',
+        bgClass: 'bg-amber-600 text-white border-amber-100',
+        ringColor: '#f59e0b',
+        arrowColor: '#f59e0b'
+      },
+      YP1: {
+        label: 'YP',
+        subLabel: '1',
+        fullName: 'Yleispelaaja 1',
+        bgClass: 'bg-emerald-600 text-white border-emerald-200',
+        ringColor: '#34d399',
+        arrowColor: '#34d399'
+      },
+      YP2: {
+        label: 'YP',
+        subLabel: '2',
+        fullName: 'Yleispelaaja 2',
+        bgClass: 'bg-teal-700 text-white border-teal-200',
+        ringColor: '#2dd4bf',
+        arrowColor: '#2dd4bf'
+      },
+      KT1: {
+        label: 'KT',
+        subLabel: '1',
+        fullName: 'Keskipelaaja 1',
+        bgClass: 'bg-sky-600 text-white border-sky-200',
+        ringColor: '#38bdf8',
+        arrowColor: '#38bdf8'
+      },
+      KT2: {
+        label: 'KT',
+        subLabel: '2',
+        fullName: 'Keskipelaaja 2',
+        bgClass: 'bg-cyan-700 text-white border-cyan-200',
+        ringColor: '#22d3ee',
+        arrowColor: '#22d3ee'
+      },
+      L: {
+        label: 'L',
+        subLabel: '',
+        fullName: 'Libero',
+        bgClass: 'bg-yellow-400 text-slate-950 border-slate-950 ring-2 ring-yellow-200',
+        ringColor: '#facc15',
+        arrowColor: '#facc15'
+      }
+    };
+
+    const PLAYER_IDS = ['P', 'H', 'YP1', 'YP2', 'KT1', 'KT2'];
+    const ROSTER_EDIT_IDS = ['P', 'H', 'YP1', 'YP2', 'KT1', 'KT2', 'L'];
+
+    const DEFAULT_ROSTER = {
+      P: { name: '', number: '' },
+      H: { name: '', number: '' },
+      YP1: { name: '', number: '' },
+      YP2: { name: '', number: '' },
+      KT1: { name: '', number: '' },
+      KT2: { name: '', number: '' },
+      L: { name: '', number: '' }
+    };
+
+    const DEFAULT_LIBERO_SETTINGS = {
+      enabled: true,
+      target: 'both' // 'both' | 'KT2' | 'KT1' — huom: libero ei syötä koskaan
+    };
+
+    // Rotaatiojärjestys ruutuvihon mukaisesti: 1 -> 6 -> 5 -> 4 -> 3 -> 2
+    // KT1 aloittaa Rotaatiossa 1 edessä (paikka 3) ja KT2 takana (paikka 6).
+    const DEFAULT_ROTATION_ORDER = ['1', '6', '5', '4', '3', '2'];
+
+    const DEFAULT_ROTATIONS_DATA = {
+      '1': {
+        id: '1',
+        shortLabel: '1',
+        name: 'Rotaatio 1',
+        isCustom: false,
+        syotto: {
+          title: 'Rotaatio 1 – Syöttö: Eturivi H, KT1, YP1 • Takarivi YP2, KT2 (Libero), P syöttää',
+          summary:
+            'Rotaatio 1 syötössä eturivissä ovat H (4), KT1 (3) ja YP1 (2), ja takarivissä YP2 (5), KT2 (6, Libero kentällä) sekä takarajalta syöttävä passari P (1).',
+          ambiguity:
+            'KT1 aloittaa edessä (paikalla 3) ja KT2 takana (paikalla 6), joten Libero (L) korvaa KT2:n sekä syötössä että vastaanotossa. Syöttövuorossa on passari P (paikka 1).',
+          players: [
+            { id: 'H', start: { x: 22, y: 19 }, mid: { x: 22, y: 20.5 }, end: { x: 22, y: 22 }, desc: 'Eturivi vasen H (paikka 4): valmiina vasemman laidan torjuntaan ja hyökkäykseen.' },
+            { id: 'KT1', start: { x: 50, y: 19 }, mid: { x: 50, y: 18.5 }, end: { x: 50, y: 18 }, desc: 'Eturivi keski KT1 (paikka 3): keskiturva ja verkkotorjunta.' },
+            { id: 'YP1', start: { x: 78, y: 19 }, mid: { x: 78, y: 20.5 }, end: { x: 78, y: 22 }, desc: 'Eturivi oikea YP1 (paikka 2): oikean laidan torjunta ja hyökkäys.' },
+            { id: 'YP2', start: { x: 22, y: 74 }, mid: { x: 22, y: 73 }, end: { x: 22, y: 72 }, desc: 'Takarivi vasen YP2 (paikka 5): puolustaa vasenta takakenttää.' },
+            { id: 'KT2', start: { x: 50, y: 74 }, mid: { x: 50, y: 74 }, end: { x: 50, y: 74 }, desc: 'Takarivi keski KT2 (paikka 6): keskialueen puolustus (Libero kentällä KT2:n tilalla).' },
+            { id: 'P', start: { x: 78, y: 88 }, mid: { x: 78, y: 80 }, end: { x: 78, y: 72 }, desc: 'Takarivi oikea P (paikka 1): syöttää takarajalta ja nousee puolustuspaikalleen.' }
+          ],
+          arrows: [
+            { fromId: 'P', curve: 0, dashed: false }
+          ]
+        },
+        vastaanotto: {
+          title: 'Rotaatio 1 – Vastaanotto: P nousee etuoikealle (2), H kiertää vasemmalta ylös (4), YP1/YP2/KT2 (L) vastaanottavat',
+          summary:
+            'Vihon kaavion mukaisesti P (1) nousee oikealta etuoikealle verkolle (paikka 2), YP1 (2) vetäytyy oikeaan takakulmaan vastaanottamaan, KT1 (3) on keskellä edessä ja H (4) nousee vasemmasta takakulmasta kaarella vasemmalle laidalle (paikka 4). YP2 (5) ja KT2 (6, Libero) vastaanottavat keskellä ja oikealla takana.',
+          ambiguity:
+            'Ruutuvihon kaaviossa oikeassa yläkulmassa ovat YP1 ja P, vasemmalla H nousee kaarella ylös hyökkäyspaikalle (4) ja takakentällä Libero korvaa KT2:n.',
+          players: [
+            { id: 'P', start: { x: 84, y: 28 }, mid: { x: 74, y: 23 }, end: { x: 64, y: 22 }, desc: 'Passari P (paikka 1): nousee etuoikealle verkolle passipaikalle (paikka 2).' },
+            { id: 'YP1', start: { x: 78, y: 22 }, mid: { x: 80, y: 47 }, end: { x: 78, y: 70 }, desc: 'Yleispelaaja YP1 (paikka 2): vetäytyy oikeaan takakulmaan vastaanottamaan.' },
+            { id: 'KT1', start: { x: 48, y: 23 }, mid: { x: 49, y: 20.5 }, end: { x: 50, y: 18 }, desc: 'Keskipelaaja KT1 (paikka 3): pysyy keskellä edessä valmiina hyökkäykseen.' },
+            { id: 'H', start: { x: 24, y: 68 }, mid: { x: 13, y: 44 }, end: { x: 20, y: 22 }, desc: 'Hakkuri H (paikka 4): nousee vasemmalta takaa kaarella vasemmalle laidalle (paikka 4).' },
+            { id: 'YP2', start: { x: 48, y: 74 }, mid: { x: 48, y: 73 }, end: { x: 48, y: 72 }, desc: 'Yleispelaaja YP2 (paikka 5): vastaanottaa keskellä takana.' },
+            { id: 'KT2', start: { x: 74, y: 75 }, mid: { x: 64, y: 74 }, end: { x: 56, y: 73 }, desc: 'Keskipelaaja KT2 (paikka 6): vastaanottaa takakentällä (Libero kentällä KT2:n tilalla).' }
+          ],
+          arrows: [
+            { fromId: 'H', curve: -18, dashed: false },
+            { fromId: 'P', curve: 8, dashed: false },
+            { fromId: 'YP1', curve: 10, dashed: false }
+          ]
+        }
+      },
+
+      '6': {
+        id: '6',
+        shortLabel: '6',
+        name: 'Rotaatio 6',
+        isCustom: false,
+        syotto: {
+          title: 'Rotaatio 6 – Syöttö: Eturivi YP1 <- H <- KT1 • Takarivi KT2 (L) -> P -> YP2 (syöttää)',
+          summary:
+            'Eturivissä YP1 (4) ja H (3) vaihtavat puolia ja KT1 (2) kiertää alhaalta oikealle verkolle. Takarivissä YP2 (1) syöttää, P (6) siirtyy oikealle 1-paikalle puolustamaan ja KT2 (5, Libero) siirtyy vasemmalle 5-paikalle.',
+          ambiguity:
+            'Ruutuvihon kaaviossa ylhäällä on merkitty YP1 <- H <- KT1 ja pitkä kaari KT1:lle oikealle, sekä alhaalla KT2 -> P -> YP2 ja kaari takarivissä. Libero korvaa takakentän KT2:n.',
+          players: [
+            { id: 'YP1', start: { x: 22, y: 19 }, mid: { x: 36, y: 15 }, end: { x: 50, y: 20 }, desc: 'Eturivi YP1 (paikka 4): vaihtaa puolta keskelle H:n kanssa.' },
+            { id: 'H', start: { x: 50, y: 19 }, mid: { x: 35, y: 23 }, end: { x: 20, y: 21 }, desc: 'Eturivi H (paikka 3): siirtyy vasemmalle laidalle (paikka 4).' },
+            { id: 'KT1', start: { x: 78, y: 19 }, mid: { x: 52, y: 31 }, end: { x: 78, y: 21 }, desc: 'Eturivi KT1 (paikka 2): kiertää kaarella oikealle verkolle (paikka 2).' },
+            { id: 'KT2', start: { x: 24, y: 72 }, mid: { x: 22, y: 73 }, end: { x: 20, y: 74 }, desc: 'Takarivi KT2 (paikka 5): asettuu vasemmalle 5-paikalle (Libero kentällä KT2:n tilalla).' },
+            { id: 'P', start: { x: 50, y: 72 }, mid: { x: 64, y: 79 }, end: { x: 78, y: 73 }, desc: 'Takarivi P (paikka 6): siirtyy kaarella oikealle 1-paikalle puolustamaan.' },
+            { id: 'YP2', start: { x: 78, y: 88 }, mid: { x: 64, y: 80 }, end: { x: 50, y: 73 }, desc: 'Takarivi YP2 (paikka 1): syöttää takarajalta ja siirtyy keskelle 6-paikalle.' }
+          ],
+          arrows: [
+            { fromId: 'H', curve: -12, dashed: false },
+            { fromId: 'YP1', curve: 12, dashed: false },
+            { fromId: 'KT1', curve: 18, dashed: true },
+            { fromId: 'P', curve: 14, dashed: false },
+            { fromId: 'YP2', curve: -12, dashed: false }
+          ]
+        },
+        vastaanotto: {
+          title: 'Rotaatio 6 – Vastaanotto: P nousee keskeltä takaa verkolle, H oikealle (2), KT1 keskelle (3), YP1 vasemmalle (4)',
+          summary:
+            'P (6) nousee keskeltä takaa verkolle (paikka 2/3), H (3) siirtyy oikeaan laitaan (paikka 2), KT1 (2) siirtyy keskelle (paikka 3), YP1 (4) vetäytyy vasemmalle vastaanottamaan ja nousee vasempaan laitaan (paikka 4). KT2 (5, Libero) on keskellä takana ja YP2 (1) oikealla takana.',
+          ambiguity:
+            'Vihon kaaviossa P ja H ovat päällekkäin keskellä: P nousee verkolle, H väistää oikeaan laitaan ja KT1 kaartaa keskelle. Takakentällä Libero korvaa KT2:n.',
+          players: [
+            { id: 'P', start: { x: 54, y: 27 }, mid: { x: 60, y: 23 }, end: { x: 64, y: 21 }, desc: 'Passari P (paikka 6): nousee keskeltä verkolle passipaikalle (paikka 2/3).' },
+            { id: 'H', start: { x: 52, y: 18 }, mid: { x: 66, y: 17 }, end: { x: 80, y: 22 }, desc: 'Hakkuri H (paikka 3): siirtyy oikeaan laitaan hyökkäyspaikalle (paikka 2).' },
+            { id: 'KT1', start: { x: 80, y: 31 }, mid: { x: 64, y: 28 }, end: { x: 50, y: 18 }, desc: 'Keskipelaaja KT1 (paikka 2): kaartaa keskelle verkolle (paikka 3).' },
+            { id: 'YP1', start: { x: 24, y: 69 }, mid: { x: 13, y: 45 }, end: { x: 20, y: 22 }, desc: 'Yleispelaaja YP1 (paikka 4): vastaanottaa vasemmalla ja nousee kaarella vasempaan laitaan (paikka 4).' },
+            { id: 'KT2', start: { x: 52, y: 74 }, mid: { x: 50, y: 73 }, end: { x: 48, y: 72 }, desc: 'Keskipelaaja KT2 (paikka 5): vastaanottaa keskellä takana (Libero kentällä KT2:n tilalla).' },
+            { id: 'YP2', start: { x: 78, y: 72 }, mid: { x: 76, y: 72 }, end: { x: 74, y: 72 }, desc: 'Yleispelaaja YP2 (paikka 1): vastaanottaa oikealla takana.' }
+          ],
+          arrows: [
+            { fromId: 'YP1', curve: -18, dashed: false },
+            { fromId: 'H', curve: 10, dashed: false },
+            { fromId: 'KT1', curve: -16, dashed: false },
+            { fromId: 'P', curve: 8, dashed: false }
+          ]
+        }
+      },
+
+      '5': {
+        id: '5',
+        shortLabel: '5',
+        name: 'Rotaatio 5',
+        isCustom: false,
+        syotto: {
+          title: 'Rotaatio 5 – Syöttö: Eturivi KT2 -> YP1 -> H • Takarivi P <- YP2 <- KT1 (KT1 syöttää – ei liberoa)',
+          summary:
+            'Eturivissä KT2 (4) kiertää keskelle 3-paikalle, H (2) siirtyy oikealle 2-paikalle ja YP1 (3) vasemmalle 4-paikalle. Takarivissä KT1 (1) syöttää takarajalta ja siirtyy vasemmalle 5-paikalle, YP2 (6) keskelle 6-paikalle ja P (5) juoksee kaarella oikealle 1-paikalle. SÄÄNTÖ: Libero ei syötä koskaan!',
+          ambiguity:
+            'KT2 on noussut etukentälle (paikka 4) ja KT1 on syöttövuorossa paikalla 1. Koska libero ei syötä koskaan, KT1 syöttää itse ja libero tulee kentälle vasta vastaanotossa.',
+          players: [
+            { id: 'KT2', start: { x: 22, y: 19 }, mid: { x: 36, y: 15 }, end: { x: 50, y: 19 }, desc: 'Eturivi KT2 (paikka 4): kiertää keskelle 3-paikalle.' },
+            { id: 'YP1', start: { x: 50, y: 19 }, mid: { x: 35, y: 24 }, end: { x: 20, y: 21 }, desc: 'Eturivi YP1 (paikka 3): siirtyy vasemmalle 4-paikalle.' },
+            { id: 'H', start: { x: 78, y: 19 }, mid: { x: 79, y: 20 }, end: { x: 80, y: 21 }, desc: 'Eturivi H (paikka 2): asettuu oikealle 2-paikalle.' },
+            { id: 'P', start: { x: 22, y: 72 }, mid: { x: 50, y: 63 }, end: { x: 78, y: 72 }, desc: 'Takarivi P (paikka 5): juoksee kaarella oikealle 1-paikalle puolustamaan.' },
+            { id: 'YP2', start: { x: 50, y: 72 }, mid: { x: 50, y: 73 }, end: { x: 50, y: 74 }, desc: 'Takarivi YP2 (paikka 6): puolustaa keskellä 6-paikalla.' },
+            { id: 'KT1', start: { x: 78, y: 88 }, mid: { x: 48, y: 80 }, end: { x: 20, y: 74 }, desc: 'Takarivi KT1 (paikka 1): syöttää takarajalta ja siirtyy vasemmalle 5-paikalle (KT1 syöttää – ei liberoa).' }
+          ],
+          arrows: [
+            { fromId: 'KT2', curve: 12, dashed: false },
+            { fromId: 'YP1', curve: -12, dashed: false },
+            { fromId: 'P', curve: 16, dashed: false },
+            { fromId: 'KT1', curve: -14, dashed: false }
+          ]
+        },
+        vastaanotto: {
+          title: 'Rotaatio 5 – Vastaanotto: P (5) nousee verkolle, KT2 (4) keskelle (3), YP1 (3) vasemmalle (4), KT1 (1, Libero)',
+          summary:
+            'P (5) nousee vasemmalta takaa keskelle/oikealle verkolle (paikka 2/3), H (2) on oikealla laidalla, YP1 (3) vetäytyy vasempaan takakulmaan vastaanottamaan ja nousee vasemmalle (paikka 4). KT2 (4) nousee vasemmalta edestä keskelle (paikka 3), YP2 (6) on keskellä takana ja KT1 (1, Libero) oikealla takana.',
+          ambiguity:
+            'Vastaanotossa takakentällä (paikka 1) oleva KT1 korvataan liberolla, kun taas KT2 pelaa etukentällä (paikka 4 → 3).',
+          players: [
+            { id: 'KT2', start: { x: 20, y: 22 }, mid: { x: 36, y: 22 }, end: { x: 50, y: 18 }, desc: 'Keskipelaaja KT2 (paikka 4): nousee vasemmalta edestä keskelle verkolle (paikka 3).' },
+            { id: 'P', start: { x: 44, y: 38 }, mid: { x: 54, y: 26 }, end: { x: 64, y: 21 }, desc: 'Passari P (paikka 5): nousee keskelle/oikealle verkolle passipaikalle (paikka 2/3).' },
+            { id: 'H', start: { x: 76, y: 36 }, mid: { x: 82, y: 28 }, end: { x: 80, y: 21 }, desc: 'Hakkuri H (paikka 2): asettuu oikealle laidalle hyökkäämään (paikka 2).' },
+            { id: 'YP1', start: { x: 34, y: 73 }, mid: { x: 14, y: 47 }, end: { x: 20, y: 22 }, desc: 'Yleispelaaja YP1 (paikka 3): vastaanottaa vasemmalla ja nousee vasempaan laitaan (paikka 4).' },
+            { id: 'YP2', start: { x: 54, y: 74 }, mid: { x: 51, y: 73 }, end: { x: 48, y: 72 }, desc: 'Yleispelaaja YP2 (paikka 6): vastaanottaa keskellä takana.' },
+            { id: 'KT1', start: { x: 76, y: 73 }, mid: { x: 75, y: 72.5 }, end: { x: 74, y: 72 }, desc: 'Keskipelaaja KT1 (paikka 1): vastaanottaa oikealla takana (Libero kentällä KT1:n tilalla).' }
+          ],
+          arrows: [
+            { fromId: 'KT2', curve: 10, dashed: false },
+            { fromId: 'P', curve: -12, dashed: false },
+            { fromId: 'YP1', curve: -18, dashed: false },
+            { fromId: 'H', curve: 10, dashed: false }
+          ]
+        }
+      },
+
+      '4': {
+        id: '4',
+        shortLabel: '4',
+        name: 'Rotaatio 4',
+        isCustom: false,
+        syotto: {
+          title: 'Rotaatio 4 – Syöttö: Eturivi P (4), KT2 (3), YP2 (2) • Takarivi YP1 (5), KT1 (6, L), H (1 syöttää)',
+          summary:
+            'Eturivissä P (4) kiertää oikealle 2-paikalle, YP2 (2) siirtyy vasemmalle 4-paikalle ja KT2 (3) pysyy keskellä 3-paikalla. Takarivissä H (1) syöttää takarajalta ja kiertää vasemmalle 5-paikalle, YP1 (5) siirtyy oikealle 1-paikalle ja KT1 (6, Libero) puolustaa keskellä 6-paikalla.',
+          ambiguity:
+            'KT2 pelaa etukentällä (paikka 3) ja KT1 takakentällä (paikka 6), joten Libero korvaa KT1:n sekä syötössä että vastaanotossa.',
+          players: [
+            { id: 'P', start: { x: 22, y: 19 }, mid: { x: 48, y: 24 }, end: { x: 76, y: 21 }, desc: 'Eturivi P (paikka 4): kiertää oikealle 2-paikalle.' },
+            { id: 'KT2', start: { x: 50, y: 19 }, mid: { x: 50, y: 18.5 }, end: { x: 50, y: 18 }, desc: 'Eturivi KT2 (paikka 3): keskellä 3-paikalla.' },
+            { id: 'YP2', start: { x: 78, y: 19 }, mid: { x: 50, y: 28 }, end: { x: 20, y: 21 }, desc: 'Eturivi YP2 (paikka 2): kiertää vasemmalle 4-paikalle.' },
+            { id: 'YP1', start: { x: 22, y: 72 }, mid: { x: 50, y: 66 }, end: { x: 78, y: 72 }, desc: 'Takarivi YP1 (paikka 5): siirtyy oikealle 1-paikalle puolustamaan.' },
+            { id: 'KT1', start: { x: 50, y: 72 }, mid: { x: 50, y: 73 }, end: { x: 50, y: 74 }, desc: 'Takarivi KT1 (paikka 6): puolustaa keskellä 6-paikalla (Libero kentällä KT1:n tilalla).' },
+            { id: 'H', start: { x: 78, y: 88 }, mid: { x: 48, y: 80 }, end: { x: 20, y: 74 }, desc: 'Takarivi H (paikka 1): syöttää takarajalta ja kiertää vasemmalle 5-paikalle.' }
+          ],
+          arrows: [
+            { fromId: 'P', curve: 14, dashed: false },
+            { fromId: 'YP2', curve: 16, dashed: false },
+            { fromId: 'YP1', curve: 14, dashed: false },
+            { fromId: 'H', curve: -14, dashed: false }
+          ]
+        },
+        vastaanotto: {
+          title: 'Rotaatio 4 – Vastaanotto: P (4) juoksee verkon suuntaisesti oikealle (2), YP2 (2) nousee vasemmalle (4)',
+          summary:
+            'P (4) on piilossa vasemmassa etukulmassa ja juoksee syötön lähtiessä suoraan verkon suuntaisesti oikeaan laitaan (paikka 2). KT2 (3) on keskellä edessä, YP2 (2) vetäytyy oikealle takakulmaan vastaanottamaan ja nousee vasempaan laitaan (paikka 4). YP1 (5) ja KT1 (6, Libero) vastaanottavat takana, H (1) odottaa oikeassa takakulmassa.',
+          ambiguity:
+            'Ruutuvihon kaaviossa P:n pitkä punainen nuoli kulkee suoraan vasemmalta oikealle verkon suuntaisesti, KT2 on hänen alapuolellaan valmiina keskelle ja Libero korvaa takakentän KT1:n.',
+          players: [
+            { id: 'P', start: { x: 18, y: 18 }, mid: { x: 46, y: 18 }, end: { x: 74, y: 20 }, desc: 'Passari P (paikka 4): juoksee suoraan verkon suuntaisesti oikeaan laitaan (paikka 2).' },
+            { id: 'KT2', start: { x: 24, y: 26 }, mid: { x: 37, y: 24 }, end: { x: 50, y: 18 }, desc: 'Keskipelaaja KT2 (paikka 3): asettuu keskelle verkolle (paikka 3).' },
+            { id: 'YP2', start: { x: 76, y: 66 }, mid: { x: 42, y: 52 }, end: { x: 20, y: 22 }, desc: 'Yleispelaaja YP2 (paikka 2): vastaanottaa oikealla takana ja nousee vasempaan laitaan (paikka 4).' },
+            { id: 'YP1', start: { x: 38, y: 68 }, mid: { x: 33, y: 71 }, end: { x: 28, y: 73 }, desc: 'Yleispelaaja YP1 (paikka 5): vastaanottaa vasemmalla takana.' },
+            { id: 'KT1', start: { x: 58, y: 68 }, mid: { x: 54, y: 71 }, end: { x: 50, y: 73 }, desc: 'Keskipelaaja KT1 (paikka 6): vastaanottaa keskellä takana (Libero kentällä KT1:n tilalla).' },
+            { id: 'H', start: { x: 82, y: 76 }, mid: { x: 80, y: 73 }, end: { x: 78, y: 70 }, desc: 'Hakkuri H (paikka 1): odottaa oikeassa takakulmassa ja puolustaa oikeaa takakenttää.' }
+          ],
+          arrows: [
+            { fromId: 'P', curve: 0, dashed: false },
+            { fromId: 'KT2', curve: 8, dashed: false },
+            { fromId: 'YP2', curve: -18, dashed: false }
+          ]
+        }
+      },
+
+      '3': {
+        id: '3',
+        shortLabel: '3',
+        name: 'Rotaatio 3',
+        isCustom: false,
+        syotto: {
+          title: 'Rotaatio 3 – Syöttö: Eturivi YP2 (4), P (3) -> KT2 (2) • Takarivi KT1 (5, L) <- H (6), YP1 (1 syöttää)',
+          summary:
+            'Eturivissä P (3) siirtyy oikealle 2-paikalle, KT2 (2) keskelle 3-paikalle ja YP2 (4) pysyy vasemmalla 4-paikalla. Takarivissä YP1 (1) syöttää takarajalta, H (6) siirtyy vasemmalle 5-paikalle ja KT1 (5, Libero) siirtyy keskelle 6-paikalle.',
+          ambiguity:
+            'KT2 pelaa etukentällä (paikka 2) ja KT1 takakentällä (paikka 5), joten Libero korvaa KT1:n sekä syötössä että vastaanotossa.',
+          players: [
+            { id: 'YP2', start: { x: 22, y: 19 }, mid: { x: 21, y: 20 }, end: { x: 20, y: 21 }, desc: 'Eturivi YP2 (paikka 4): vasemmalla 4-paikalla.' },
+            { id: 'P', start: { x: 50, y: 19 }, mid: { x: 64, y: 16 }, end: { x: 78, y: 21 }, desc: 'Eturivi P (paikka 3): siirtyy oikealle 2-paikalle.' },
+            { id: 'KT2', start: { x: 78, y: 19 }, mid: { x: 64, y: 24 }, end: { x: 50, y: 18 }, desc: 'Eturivi KT2 (paikka 2): siirtyy keskelle 3-paikalle.' },
+            { id: 'KT1', start: { x: 22, y: 72 }, mid: { x: 36, y: 77 }, end: { x: 50, y: 73 }, desc: 'Takarivi KT1 (paikka 5): siirtyy keskelle 6-paikalle (Libero kentällä KT1:n tilalla).' },
+            { id: 'H', start: { x: 50, y: 72 }, mid: { x: 35, y: 70 }, end: { x: 20, y: 74 }, desc: 'Takarivi H (paikka 6): siirtyy vasemmalle 5-paikalle.' },
+            { id: 'YP1', start: { x: 78, y: 88 }, mid: { x: 78, y: 80 }, end: { x: 78, y: 72 }, desc: 'Takarivi YP1 (paikka 1): syöttää takarajalta ja puolustaa oikealla 1-paikalla.' }
+          ],
+          arrows: [
+            { fromId: 'P', curve: 12, dashed: false },
+            { fromId: 'KT2', curve: -12, dashed: false },
+            { fromId: 'H', curve: -10, dashed: false },
+            { fromId: 'KT1', curve: 10, dashed: false }
+          ]
+        },
+        vastaanotto: {
+          title: 'Rotaatio 3 – Vastaanotto: P (3) nousee verkolle (2), KT2 (2) keskelle (3), YP2 (4) vasemmalle (4)',
+          summary:
+            'P (3) nousee keskeltä suoraan verkolle (paikka 2), KT2 (2) siirtyy oikealta keskelle (paikka 3) ja YP2 (4) vetäytyy vasemmalle vastaanottamaan ja nousee vasempaan laitaan (paikka 4). Takakentällä H (6) siirtyy vasemmalle taakse (paikka 5), KT1 (5, Libero) keskelle taakse (paikka 6) ja YP1 (1) on oikealla takana.',
+          ambiguity:
+            'Vihon kaaviossa P on ylhäällä keskellä, KT2 kaartaa hänen alapuoleltaan keskelle verkolle, YP2 nousee vasemmalta ylös ja takakentällä Libero korvaa KT1:n.',
+          players: [
+            { id: 'P', start: { x: 64, y: 18 }, mid: { x: 68, y: 19.5 }, end: { x: 72, y: 21 }, desc: 'Passari P (paikka 3): nousee keskeltä verkolle passipaikalle (paikka 2).' },
+            { id: 'KT2', start: { x: 80, y: 34 }, mid: { x: 65, y: 26 }, end: { x: 50, y: 18 }, desc: 'Keskipelaaja KT2 (paikka 2): kaartaa oikealta keskelle verkolle (paikka 3).' },
+            { id: 'YP2', start: { x: 26, y: 66 }, mid: { x: 14, y: 44 }, end: { x: 20, y: 22 }, desc: 'Yleispelaaja YP2 (paikka 4): vastaanottaa vasemmalla ja nousee vasempaan laitaan (paikka 4).' },
+            { id: 'KT1', start: { x: 52, y: 68 }, mid: { x: 51, y: 70.5 }, end: { x: 50, y: 73 }, desc: 'Keskipelaaja KT1 (paikka 5): vastaanottaa keskellä takana (Libero kentällä KT1:n tilalla).' },
+            { id: 'H', start: { x: 66, y: 76 }, mid: { x: 46, y: 77 }, end: { x: 26, y: 74 }, desc: 'Hakkuri H (paikka 6): siirtyy keskeltä takaa vasemmalle takakentälle (paikka 5).' },
+            { id: 'YP1', start: { x: 78, y: 66 }, mid: { x: 78, y: 69 }, end: { x: 78, y: 72 }, desc: 'Yleispelaaja YP1 (paikka 1): vastaanottaa oikealla takana.' }
+          ],
+          arrows: [
+            { fromId: 'KT2', curve: -14, dashed: false },
+            { fromId: 'YP2', curve: -18, dashed: false },
+            { fromId: 'H', curve: -12, dashed: false }
+          ]
+        }
+      },
+
+      '2': {
+        id: '2',
+        shortLabel: '2',
+        name: 'Rotaatio 2',
+        isCustom: false,
+        syotto: {
+          title: 'Rotaatio 2 – Syöttö: Eturivi KT1 (4) -> YP2 (3), P (2) • Takarivi H (5), YP1 (6), KT2 (1 syöttää – ei liberoa)',
+          summary:
+            'Eturivissä KT1 (4) siirtyy keskelle 3-paikalle, YP2 (3) siirtyy vasemmalle 4-paikalle ja P (2) on oikealla 2-paikalla. Takarivissä KT2 (1) syöttää takarajalta ja puolustaa keskellä 6-paikalla, YP1 (6) siirtyy oikealle 1-paikalle ja H (5) on vasemmalla 5-paikalla. SÄÄNTÖ: Libero ei syötä koskaan!',
+          ambiguity:
+            'KT1 on noussut etukentälle (paikka 4) ja KT2 on syöttövuorossa paikalla 1. Koska libero ei syötä koskaan, KT2 syöttää itse ja libero tulee kentälle vasta vastaanotossa.',
+          players: [
+            { id: 'KT1', start: { x: 22, y: 19 }, mid: { x: 36, y: 16 }, end: { x: 50, y: 18 }, desc: 'Eturivi KT1 (paikka 4): siirtyy keskelle 3-paikalle.' },
+            { id: 'YP2', start: { x: 50, y: 19 }, mid: { x: 35, y: 24 }, end: { x: 20, y: 21 }, desc: 'Eturivi YP2 (paikka 3): siirtyy vasemmalle 4-paikalle.' },
+            { id: 'P', start: { x: 78, y: 19 }, mid: { x: 78, y: 20 }, end: { x: 78, y: 21 }, desc: 'Eturivi P (paikka 2): oikealla 2-paikalla.' },
+            { id: 'H', start: { x: 22, y: 72 }, mid: { x: 22, y: 73 }, end: { x: 22, y: 74 }, desc: 'Takarivi H (paikka 5): puolustaa vasemmalla 5-paikalla.' },
+            { id: 'YP1', start: { x: 50, y: 72 }, mid: { x: 64, y: 69 }, end: { x: 78, y: 72 }, desc: 'Takarivi YP1 (paikka 6): siirtyy oikealle 1-paikalle puolustamaan.' },
+            { id: 'KT2', start: { x: 78, y: 88 }, mid: { x: 64, y: 80 }, end: { x: 50, y: 74 }, desc: 'Takarivi KT2 (paikka 1): syöttää takarajalta ja siirtyy keskelle 6-paikalle (KT2 syöttää – ei liberoa).' }
+          ],
+          arrows: [
+            { fromId: 'KT1', curve: 12, dashed: false },
+            { fromId: 'YP2', curve: -12, dashed: false },
+            { fromId: 'YP1', curve: 10, dashed: false },
+            { fromId: 'KT2', curve: -12, dashed: false }
+          ]
+        },
+        vastaanotto: {
+          title: 'Rotaatio 2 – Vastaanotto: P (2) oikealla verkolla, KT1 (4) keskelle (3), YP2 (3) vasemmalle (4), KT2 (1, Libero)',
+          summary:
+            'P (2) on valmiina oikealla verkolla, KT1 (4) nousee vasemmalta edestä keskelle (paikka 3) ja YP2 (3) vetäytyy vasemmalle taakse vastaanottamaan ja nousee vasempaan laitaan (paikka 4). H (5) on piilossa vasemmalla takana ja siirtyy keskemmälle/vasemmalle (paikka 5), YP1 (6) on keskellä takana ja KT2 (1, Libero) oikealla takana.',
+          ambiguity:
+            'Vastaanotossa takakentällä (paikka 1) oleva KT2 korvataan liberolla, kun taas KT1 pelaa etukentällä (paikka 4 → 3).',
+          players: [
+            { id: 'P', start: { x: 76, y: 19 }, mid: { x: 75, y: 20 }, end: { x: 74, y: 21 }, desc: 'Passari P (paikka 2): valmiina oikealla verkolla passipaikalla.' },
+            { id: 'KT1', start: { x: 18, y: 36 }, mid: { x: 35, y: 28 }, end: { x: 50, y: 18 }, desc: 'Keskipelaaja KT1 (paikka 4): nousee vasemmalta edestä keskelle verkolle (paikka 3).' },
+            { id: 'YP2', start: { x: 34, y: 66 }, mid: { x: 14, y: 45 }, end: { x: 20, y: 22 }, desc: 'Yleispelaaja YP2 (paikka 3): vastaanottaa vasemmalla takana ja nousee vasempaan laitaan (paikka 4).' },
+            { id: 'H', start: { x: 46, y: 74 }, mid: { x: 35, y: 74 }, end: { x: 24, y: 74 }, desc: 'Hakkuri H (paikka 5): siirtyy vasemmalle takakentälle puolustamaan (paikka 5).' },
+            { id: 'YP1', start: { x: 60, y: 70 }, mid: { x: 55, y: 71.5 }, end: { x: 50, y: 73 }, desc: 'Yleispelaaja YP1 (paikka 6): vastaanottaa keskellä takana.' },
+            { id: 'KT2', start: { x: 82, y: 58 }, mid: { x: 80, y: 65 }, end: { x: 78, y: 72 }, desc: 'Keskipelaaja KT2 (paikka 1): vastaanottaa oikealla takana (Libero kentällä KT2:n tilalla).' }
+          ],
+          arrows: [
+            { fromId: 'KT1', curve: 14, dashed: false },
+            { fromId: 'YP2', curve: -18, dashed: false },
+            { fromId: 'H', curve: -8, dashed: false },
+            { fromId: 'KT2', curve: 8, dashed: false }
+          ]
+        }
+      }
+    };
+
+    function deepClone(obj) {
+      return JSON.parse(JSON.stringify(obj));
+    }
+
+    function normalizePlayerPoints(p) {
+      if (!p.mid || typeof p.mid.x !== 'number' || typeof p.mid.y !== 'number') {
+        if (p.via && typeof p.via.x === 'number' && typeof p.via.y === 'number') {
+          p.mid = { x: p.via.x, y: p.via.y };
+        } else {
+          p.mid = {
+            x: Math.round(((p.start.x + p.end.x) / 2) * 10) / 10,
+            y: Math.round(((p.start.y + p.end.y) / 2) * 10) / 10
+          };
+        }
+      }
+      return p;
+    }
+
+    function normalizeScenario(scen) {
+      if (!scen || !Array.isArray(scen.players)) return scen;
+      scen.players.forEach(normalizePlayerPoints);
+      return scen;
+    }
+
+    function normalizeRotationObj(rot) {
+      if (!rot) return rot;
+      if (rot.syotto) normalizeScenario(rot.syotto);
+      if (rot.vastaanotto) normalizeScenario(rot.vastaanotto);
+      return rot;
+    }
+
+    function loadSavedState() {
+      let roster = deepClone(DEFAULT_ROSTER);
+      let bench = deepClone(DEFAULT_BENCH);
+      let labelMode = 'both';
+      let customRotations = {};
+      let overriddenDefaults = {};
+      let libero = deepClone(DEFAULT_LIBERO_SETTINGS);
+
+      try {
+        const rawRoster = localStorage.getItem(STORAGE_KEYS.ROSTER);
+        if (rawRoster) {
+          const parsed = JSON.parse(rawRoster);
+          ROSTER_EDIT_IDS.forEach((id) => {
+            if (parsed[id]) {
+              roster[id] = {
+                name: String(parsed[id].name || ''),
+                number: String(parsed[id].number || '')
+              };
+            }
+          });
+        }
+
+        const rawBench = localStorage.getItem(STORAGE_KEYS.BENCH);
+        if (rawBench) {
+          const parsedBench = JSON.parse(rawBench);
+          if (Array.isArray(parsedBench)) {
+            for (let i = 0; i < BENCH_SLOTS_COUNT; i++) {
+              if (parsedBench[i]) {
+                bench[i] = {
+                  number: String(parsedBench[i].number || ''),
+                  name: String(parsedBench[i].name || ''),
+                  role: String(parsedBench[i].role || '')
+                };
+              }
+            }
+          }
+        }
+
+        const rawLabelMode = localStorage.getItem(STORAGE_KEYS.LABEL_MODE);
+        if (rawLabelMode && ['role', 'both', 'name'].includes(rawLabelMode)) {
+          labelMode = rawLabelMode;
+        }
+
+        const rawCustom = localStorage.getItem(STORAGE_KEYS.CUSTOM_ROTATIONS);
+        if (rawCustom) {
+          const parsedCustom = JSON.parse(rawCustom) || {};
+          Object.keys(parsedCustom).forEach((k) => {
+            customRotations[k] = normalizeRotationObj(parsedCustom[k]);
+          });
+        }
+
+        const rawOverrides = localStorage.getItem(STORAGE_KEYS.OVERRIDDEN_DEFAULTS);
+        if (rawOverrides) {
+          const parsedOverrides = JSON.parse(rawOverrides) || {};
+          Object.keys(parsedOverrides).forEach((k) => {
+            overriddenDefaults[k] = normalizeRotationObj(parsedOverrides[k]);
+          });
+        }
+
+        const rawLibero = localStorage.getItem(STORAGE_KEYS.LIBERO_SETTINGS);
+        if (rawLibero) {
+          const parsedLib = JSON.parse(rawLibero);
+          libero = {
+            enabled: typeof parsedLib.enabled === 'boolean' ? parsedLib.enabled : true,
+            target: ['both', 'KT1', 'KT2'].includes(parsedLib.target) ? parsedLib.target : 'both'
+          };
+        }
+      } catch (err) {
+        console.warn('LocalStorage-luku epäonnistui:', err);
+      }
+
+      return { roster, bench, labelMode, customRotations, overriddenDefaults, libero };
+    }
+
+    const saved = loadSavedState();
+
+    const state = {
+      rotation: '1',
+      mode: 'syotto', // 'syotto' | 'vastaanotto'
+      progress: 0, // 0..1
+      playing: false,
+      speed: 1,
+      showArrows: true,
+      compareBoth: false,
+      lastTimestamp: null,
+      roster: saved.roster,
+      bench: saved.bench,
+      labelMode: saved.labelMode, // 'role' | 'both' | 'name'
+      customRotations: saved.customRotations,
+      overriddenDefaults: saved.overriddenDefaults,
+      libero: saved.libero
+    };
+
+    const editorState = {
+      isOpen: false,
+      isNew: true,
+      editingId: null,
+      mode: 'syotto',
+      editPoint: 'all', // 'start' | 'mid' | 'end' | 'all'
+      draft: null,
+      dragging: null // { playerId, pointType }
+    };
+
+    function persistAll() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.ROSTER, JSON.stringify(state.roster));
+        localStorage.setItem(STORAGE_KEYS.BENCH, JSON.stringify(state.bench));
+        localStorage.setItem(STORAGE_KEYS.LABEL_MODE, state.labelMode);
+        localStorage.setItem(STORAGE_KEYS.CUSTOM_ROTATIONS, JSON.stringify(state.customRotations));
+        localStorage.setItem(STORAGE_KEYS.OVERRIDDEN_DEFAULTS, JSON.stringify(state.overriddenDefaults));
+        localStorage.setItem(STORAGE_KEYS.LIBERO_SETTINGS, JSON.stringify(state.libero));
+      } catch (err) {
+        console.warn('Tallennus localStorageen epäonnistui:', err);
+      }
+    }
+
+    let toastTimer = null;
+    function showToast(message) {
+      const banner = document.getElementById('toast-banner');
+      const textEl = document.getElementById('toast-text');
+      textEl.textContent = message;
+      banner.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        banner.classList.add('hidden');
+      }, 3200);
+    }
+
+    function getAllRotationsMap() {
+      const merged = {};
+      DEFAULT_ROTATION_ORDER.forEach((id) => {
+        merged[id] = state.overriddenDefaults[id]
+          ? normalizeRotationObj(deepClone(state.overriddenDefaults[id]))
+          : normalizeRotationObj(deepClone(DEFAULT_ROTATIONS_DATA[id]));
+      });
+      Object.keys(state.customRotations).forEach((id) => {
+        merged[id] = normalizeRotationObj(deepClone(state.customRotations[id]));
+      });
+      return merged;
+    }
+
+    function getAllRotationIds() {
+      return [...DEFAULT_ROTATION_ORDER, ...Object.keys(state.customRotations)];
+    }
+
+    /**
+     * Selvittää, korvaako Libero (L) keskipelaajan (KT1 tai KT2) takakentällä (alueet 5, 6, 1; y > 46).
+     * SÄÄNTÖ: Libero EI syötä koskaan!
+     * - Rotaatio 1 & 6: KT2 on takakentällä -> Libero korvaa KT2:n sekä syötössä että vastaanotossa.
+     * - Rotaatio 5: KT1 on syöttövuorossa paikalla 1 -> SYÖTÖSSÄ KT1 syöttää itse, VASTAANOTOSSA Libero korvaa KT1:n.
+     * - Rotaatio 4 & 3: KT1 on takakentällä -> Libero korvaa KT1:n sekä syötössä että vastaanotossa.
+     * - Rotaatio 2: KT2 on syöttövuorossa paikalla 1 -> SYÖTÖSSÄ KT2 syöttää itse, VASTAANOTOSSA Libero korvaa KT2:n.
+     */
+    function getLiberoSubstitutionInfo(rotationId, mode, scenario) {
+      if (!state.libero || !state.libero.enabled) {
+        return { activePlayerId: null, isBenchOnServe: false, replacedRole: null };
+      }
+
+      const backcourtKT = (scenario.players || []).find(
+        (p) => (p.id === 'KT1' || p.id === 'KT2') && p.start && p.start.y > 46
+      );
+
+      if (!backcourtKT) {
+        return { activePlayerId: null, isBenchOnServe: false, replacedRole: null };
+      }
+
+      if (state.libero.target !== 'both' && state.libero.target !== backcourtKT.id) {
+        return { activePlayerId: null, isBenchOnServe: false, replacedRole: null };
+      }
+
+      // Libero ei syötä koskaan: jos takakentän KT on syöttövuorossa (paikka 1, x >= 64 & y >= 46) SYÖTTÖ-tilassa,
+      // keskipelaaja syöttää itse eikä libero tule kentälle syöttämään.
+      if (mode === 'syotto') {
+        const isServingPosition1 = backcourtKT.start.x >= 64 && backcourtKT.start.y >= 46;
+        if (isServingPosition1) {
+          return { activePlayerId: null, isBenchOnServe: true, replacedRole: backcourtKT.id };
+        }
+      }
+
+      return {
+        activePlayerId: backcourtKT.id,
+        isBenchOnServe: false,
+        replacedRole: backcourtKT.id
+      };
+    }
+
+    function getPlayerDisplayInfo(playerId, replacedRoleId = null) {
+      const meta = ROLE_META[playerId] || { label: playerId, subLabel: '', fullName: playerId };
+      const custom = state.roster[playerId] || { name: '', number: '' };
+      const rawName = (custom.name || '').trim();
+      const rawNum = (custom.number || '').trim();
+      const roleShort = `${meta.label}${meta.subLabel || ''}`;
+      const replacedShort = replacedRoleId
+        ? `${ROLE_META[replacedRoleId].label}${ROLE_META[replacedRoleId].subLabel || ''}`
+        : '';
+
+      const hasName = rawName.length > 0;
+      const numPrefix = rawNum ? `#${rawNum} ` : '';
+
+      let badgePrimary = roleShort;
+      let badgeSecondary = '';
+
+      if (state.labelMode === 'role' || !hasName) {
+        badgePrimary = roleShort;
+        if (playerId === 'L' && replacedShort) {
+          badgeSecondary = `${rawNum ? '#' + rawNum + '·' : ''}${replacedShort}`;
+        } else {
+          badgeSecondary = rawNum ? `#${rawNum}` : '';
+        }
+      } else if (state.labelMode === 'name') {
+        badgePrimary = rawName.slice(0, 9);
+        badgeSecondary = playerId === 'L' ? 'L' : rawNum ? `#${rawNum}` : '';
+      } else {
+        badgePrimary = rawName.slice(0, 8);
+        if (playerId === 'L' && replacedShort) {
+          badgeSecondary = `L (${replacedShort})`;
+        } else {
+          badgeSecondary = `${rawNum ? '#' + rawNum + ' ' : ''}${roleShort}`;
+        }
+      }
+
+      let fullDisplay = hasName
+        ? `${numPrefix}${rawName} (${roleShort})`
+        : `${numPrefix}${meta.fullName} (${roleShort})`;
+
+      if (playerId === 'L' && replacedShort) {
+        fullDisplay += ` → korvaa ${replacedShort}:n`;
+      }
+
+      return {
+        roleShort,
+        rawName,
+        rawNum,
+        hasName,
+        badgePrimary,
+        badgeSecondary,
+        fullDisplay
+      };
+    }
+
+    function getInterpolatedPos(playerObj, easedT) {
+      const s = playerObj.start;
+      const e = playerObj.end;
+      const m = playerObj.mid || playerObj.via;
+
+      if (m && typeof m.x === 'number' && typeof m.y === 'number') {
+        const inv = 1 - easedT;
+        const x = inv * inv * s.x + 2 * inv * easedT * m.x + easedT * easedT * e.x;
+        const y = inv * inv * s.y + 2 * inv * easedT * m.y + easedT * easedT * e.y;
+        return { x, y };
+      }
+
+      return {
+        x: s.x + (e.x - s.x) * easedT,
+        y: s.y + (e.y - s.y) * easedT
+      };
+    }
+
+    // DOM-viitteet
+    const rotationTabsEl = document.getElementById('rotation-tabs');
+    const rotationOrderHintEl = document.getElementById('rotation-order-hint');
+    const roleLegendBarEl = document.getElementById('role-legend-bar');
+    const headerLiberoTargetWrapEl = document.getElementById('header-libero-target-wrap');
+    const headerLiberoTargetEl = document.getElementById('header-libero-target');
+    const modeSyottoBtn = document.getElementById('mode-syotto');
+    const modeVastaanottoBtn = document.getElementById('mode-vastaanotto');
+    const courtHeadingEl = document.getElementById('court-heading');
+    const courtSubheadingEl = document.getElementById('court-subheading');
+    const phaseBadgeEl = document.getElementById('phase-badge');
+    const liberoStatusBadgeEl = document.getElementById('libero-status-badge');
+    const customRotBadgeEl = document.getElementById('custom-rot-badge');
+    const btnToggleLibero = document.getElementById('btn-toggle-libero');
+    const btnToggleLiberoText = document.getElementById('btn-toggle-libero-text');
+    const playersLayerEl = document.getElementById('players-layer');
+    const arrowsGroupEl = document.getElementById('arrows-group');
+    const arrowMarkersEl = document.getElementById('arrow-markers');
+    const arrowsSvgEl = document.getElementById('arrows-svg');
+    const sliderEl = document.getElementById('timeline-slider');
+    const progressLabelEl = document.getElementById('progress-label');
+    const playPauseBtn = document.getElementById('btn-play-pause');
+    const playIconEl = document.getElementById('play-icon');
+    const playTextEl = document.getElementById('play-text');
+    const replayBtn = document.getElementById('btn-replay');
+    const stepStartBtn = document.getElementById('btn-step-start');
+    const stepEndBtn = document.getElementById('btn-step-end');
+    const toggleArrowsBtn = document.getElementById('btn-toggle-arrows');
+    const toggleBothBtn = document.getElementById('toggle-both-modes');
+    const singleCourtWrapperEl = document.getElementById('single-court-wrapper');
+    const compareCourtWrapperEl = document.getElementById('compare-court-wrapper');
+    const miniCourtSyottoEl = document.getElementById('mini-court-syotto');
+    const miniCourtVastaanottoEl = document.getElementById('mini-court-vastaanotto');
+    const compareRotLabel1El = document.getElementById('compare-rot-label-1');
+    const compareRotLabel2El = document.getElementById('compare-rot-label-2');
+    const tacticModePillEl = document.getElementById('tactic-mode-pill');
+    const tacticTitleEl = document.getElementById('tactic-title');
+    const tacticSummaryEl = document.getElementById('tactic-summary');
+    const movementListEl = document.getElementById('movement-list');
+    const benchOverviewGridEl = document.getElementById('bench-overview-grid');
+    const ambiguityNoteEl = document.getElementById('ambiguity-note');
+
+    function easeInOutCubic(t) {
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    }
+
+    function initArrowMarkers() {
+      const colors = new Set(Object.values(ROLE_META).map((m) => m.arrowColor));
+      let defsHtml = '';
+      colors.forEach((hex) => {
+        const cleanId = hex.replace('#', '');
+        defsHtml += `
+          <marker id="arrow-${cleanId}" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="${hex}" />
+          </marker>
+        `;
+      });
+      arrowMarkersEl.innerHTML = defsHtml;
+      document.getElementById('editor-arrow-markers').innerHTML = defsHtml;
+    }
+
+    function renderRoleLegendAndLabelButtons() {
+      roleLegendBarEl.innerHTML = '';
+      const idsToShow = state.libero.enabled ? ROSTER_EDIT_IDS : PLAYER_IDS;
+      idsToShow.forEach((id) => {
+        const meta = ROLE_META[id];
+        const info = getPlayerDisplayInfo(id);
+        const isLibero = id === 'L';
+        const span = document.createElement('span');
+        span.className = isLibero
+          ? 'px-2.5 py-1 rounded-lg bg-yellow-400/15 text-yellow-100 border border-yellow-400/40 font-medium flex items-center gap-1.5'
+          : 'px-2.5 py-1 rounded-lg bg-slate-950/90 text-slate-200 border border-slate-800 font-medium flex items-center gap-1.5';
+        span.innerHTML = `
+          <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:${meta.arrowColor}"></span>
+          <strong class="font-bold ${isLibero ? 'text-yellow-300' : 'text-white'}">${info.roleShort}:</strong>
+          <span class="text-slate-300">${info.hasName ? (info.rawNum ? '#' + info.rawNum + ' ' : '') + info.rawName : meta.fullName}</span>
+        `;
+        roleLegendBarEl.appendChild(span);
+      });
+
+      headerLiberoTargetEl.value = state.libero.target;
+      headerLiberoTargetWrapEl.style.opacity = state.libero.enabled ? '1' : '0.45';
+
+      if (state.libero.enabled) {
+        btnToggleLibero.setAttribute('aria-pressed', 'true');
+        btnToggleLibero.className =
+          'px-3 py-1.5 rounded-xl text-xs font-extrabold bg-yellow-400 hover:bg-yellow-300 text-slate-950 border border-yellow-200 shadow-md shadow-yellow-400/20 transition flex items-center gap-1.5 cursor-pointer';
+        const targetLabel =
+          state.libero.target === 'both' ? 'KT1 & KT2' : state.libero.target;
+        btnToggleLiberoText.textContent = `Libero: PÄÄLLÄ (${targetLabel})`;
+      } else {
+        btnToggleLibero.setAttribute('aria-pressed', 'false');
+        btnToggleLibero.className =
+          'px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center gap-1.5 cursor-pointer';
+        btnToggleLiberoText.textContent = 'Libero: POIS';
+      }
+
+      document.querySelectorAll('.label-mode-btn, .modal-label-btn').forEach((btn) => {
+        const active = btn.dataset.labelMode === state.labelMode;
+        btn.className = [
+          btn.classList.contains('modal-label-btn')
+            ? 'modal-label-btn px-2.5 py-1.5 rounded-lg cursor-pointer transition font-semibold'
+            : 'label-mode-btn px-2 py-1 rounded-lg cursor-pointer transition font-semibold',
+          active ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
+        ].join(' ');
+      });
+    }
+
+    function renderRotationTabs() {
+      const allMap = getAllRotationsMap();
+      const allIds = getAllRotationIds();
+      if (!allMap[state.rotation]) {
+        state.rotation = '1';
+      }
+
+      rotationTabsEl.innerHTML = '';
+      allIds.forEach((rotId, idx) => {
+        const rotObj = allMap[rotId];
+        const isActive = state.rotation === rotId;
+        const isCustom = Boolean(rotObj.isCustom);
+        const isEditedDefault = !isCustom && Boolean(state.overriddenDefaults[rotId]);
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('role', 'tab');
+        btn.setAttribute('aria-selected', String(isActive));
+        btn.className = [
+          'min-w-[56px] py-2 px-3 rounded-xl font-bold text-sm transition cursor-pointer border flex flex-col items-center justify-center relative',
+          isActive
+            ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-lg shadow-amber-400/20'
+            : isCustom
+            ? 'bg-purple-950/50 text-purple-100 border-purple-700/60 hover:bg-purple-900/60'
+            : 'bg-slate-950/80 text-slate-300 border-slate-800 hover:bg-slate-800 hover:text-white'
+        ].join(' ');
+
+        const topText = isCustom ? rotObj.name : rotObj.shortLabel || rotId;
+        const subText = isCustom ? 'Oma' : isEditedDefault ? 'Muokattu' : `#${idx + 1}`;
+
+        btn.innerHTML = `
+          <span class="text-xs sm:text-sm leading-tight max-w-[120px] truncate">${topText}</span>
+          <span class="text-[10px] opacity-75 mt-0.5">${subText}</span>
+        `;
+        btn.addEventListener('click', () => {
+          state.rotation = rotId;
+          state.progress = 0;
+          state.playing = false;
+          syncAll();
+          startAnimation(true);
+        });
+        rotationTabsEl.appendChild(btn);
+      });
+
+      const customCount = Object.keys(state.customRotations).length;
+      rotationOrderHintEl.textContent =
+        customCount > 0 ? `6 perusrotaatiota + ${customCount} omaa` : 'Järjestys: 1 → 6 → 5 → 4 → 3 → 2';
+    }
+
+    function updateModeButtons() {
+      const isSyotto = state.mode === 'syotto';
+      modeSyottoBtn.setAttribute('aria-pressed', String(isSyotto));
+      modeVastaanottoBtn.setAttribute('aria-pressed', String(!isSyotto));
+
+      modeSyottoBtn.className = [
+        'mode-btn px-3.5 py-2.5 rounded-lg text-sm font-bold transition flex items-center justify-center gap-2 cursor-pointer',
+        isSyotto
+          ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+          : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
+      ].join(' ');
+
+      modeVastaanottoBtn.className = [
+        'mode-btn px-3.5 py-2.5 rounded-lg text-sm font-bold transition flex items-center justify-center gap-2 cursor-pointer',
+        !isSyotto
+          ? 'bg-sky-400 text-slate-950 shadow-md shadow-sky-400/20'
+          : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
+      ].join(' ');
+    }
+
+    function renderArrows(scenario, rotationId, mode) {
+      arrowsSvgEl.style.opacity = state.showArrows ? '1' : '0';
+      if (!state.showArrows) {
+        arrowsGroupEl.innerHTML = '';
+        return;
+      }
+
+      const libInfo = getLiberoSubstitutionInfo(rotationId, mode, scenario);
+      const playerMap = Object.fromEntries(scenario.players.map((p) => [p.id, p]));
+      let svgContent = '';
+
+      const arrowSpecs = new Map();
+      (scenario.arrows || []).forEach((a) => arrowSpecs.set(a.fromId, a));
+      scenario.players.forEach((p) => {
+        const dist = Math.hypot(p.end.x - p.start.x, p.end.y - p.start.y);
+        if (dist > 2.5 && !arrowSpecs.has(p.id)) {
+          arrowSpecs.set(p.id, { fromId: p.id, curve: 0, dashed: false });
+        }
+      });
+
+      arrowSpecs.forEach((arrow, playerId) => {
+        const p = playerMap[playerId];
+        if (!p) return;
+
+        const dist = Math.hypot(p.end.x - p.start.x, p.end.y - p.start.y);
+        if (dist < 2.5) return;
+
+        const effectiveId = libInfo.activePlayerId === p.id ? 'L' : p.id;
+        const meta = ROLE_META[effectiveId];
+        const color = meta ? meta.arrowColor : '#ffffff';
+        const markerId = `arrow-${color.replace('#', '')}`;
+
+        const x1 = p.start.x;
+        const y1 = p.start.y;
+        const x2 = p.end.x;
+        const y2 = p.end.y;
+
+        let cx, cy;
+        const midPt = p.mid || p.via;
+        if (midPt && typeof midPt.x === 'number' && typeof midPt.y === 'number') {
+          cx = midPt.x;
+          cy = midPt.y;
+        } else {
+          const mx = (x1 + x2) / 2;
+          const my = (y1 + y2) / 2;
+          const dx = x2 - x1;
+          const dy = y2 - y1;
+          const len = Math.hypot(dx, dy) || 1;
+          const nx = -dy / len;
+          const ny = dx / len;
+          const curveOffset = arrow.curve || 0;
+          cx = mx + nx * curveOffset;
+          cy = my + ny * curveOffset;
+        }
+
+        const dashAttr = arrow.dashed ? 'stroke-dasharray="2.4 2"' : '';
+
+        svgContent += `
+          <path
+            d="M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}"
+            fill="none"
+            stroke="rgba(15, 23, 42, 0.55)"
+            stroke-width="1.65"
+            stroke-linecap="round"
+            ${dashAttr}
+          />
+          <path
+            d="M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}"
+            fill="none"
+            stroke="${color}"
+            stroke-width="1.05"
+            stroke-linecap="round"
+            ${dashAttr}
+            marker-end="url(#${markerId})"
+          />
+        `;
+      });
+
+      arrowsGroupEl.innerHTML = svgContent;
+    }
+
+    function renderPlayers(scenario, progress, rotationId, mode) {
+      const eased = easeInOutCubic(progress);
+      const libInfo = getLiberoSubstitutionInfo(rotationId, mode, scenario);
+      playersLayerEl.innerHTML = '';
+
+      scenario.players.forEach((p) => {
+        const isLiberoSub = libInfo.activePlayerId === p.id;
+        const effectiveId = isLiberoSub ? 'L' : p.id;
+        const replacedRoleId = isLiberoSub ? p.id : null;
+
+        const meta = ROLE_META[effectiveId] || {
+          label: effectiveId,
+          subLabel: '',
+          fullName: effectiveId,
+          bgClass: 'bg-slate-700 text-white border-white',
+          ringColor: '#ffffff'
+        };
+        const info = getPlayerDisplayInfo(effectiveId, replacedRoleId);
+
+        const pos = getInterpolatedPos(p, eased);
+        const distMoved = Math.hypot(p.end.x - p.start.x, p.end.y - p.start.y);
+        const isMoving = distMoved > 2.5 && progress > 0.02 && progress < 0.98;
+        const isWideBadge = info.hasName && state.labelMode !== 'role';
+
+        const node = document.createElement('div');
+        node.className = [
+          'player-node absolute -translate-x-1/2 -translate-y-1/2 border-2 shadow-xl flex flex-col items-center justify-center font-extrabold cursor-pointer px-2',
+          isWideBadge ? 'min-w-[54px] sm:min-w-[62px] h-11 sm:h-12 rounded-2xl' : 'w-11 h-11 sm:w-12 sm:h-12 rounded-full',
+          meta.bgClass,
+          isMoving ? 'moving-ring' : ''
+        ].join(' ');
+        node.style.left = `${pos.x}%`;
+        node.style.top = `${pos.y}%`;
+        node.title = `${info.fullDisplay} – ${p.desc || ''}`;
+
+        node.innerHTML = `
+          <span class="text-[11px] sm:text-xs leading-none tracking-tight whitespace-nowrap">${info.badgePrimary}</span>
+          ${
+            info.badgeSecondary
+              ? `<span class="text-[9px] font-bold opacity-90 leading-none mt-0.5 whitespace-nowrap">${info.badgeSecondary}</span>`
+              : ''
+          }
+        `;
+
+        playersLayerEl.appendChild(node);
+      });
+    }
+
+    function renderMiniCourt(containerEl, scenario, progress, rotationId, mode) {
+      const eased = easeInOutCubic(progress);
+      const libInfo = getLiberoSubstitutionInfo(rotationId, mode, scenario);
+      let html = `
+        <div class="absolute inset-[8%] border-2 border-white/90 rounded-sm pointer-events-none">
+          <div class="absolute left-0 right-0 border-t-2 border-white/75" style="top: 38%;"></div>
+        </div>
+        <div class="absolute top-[7%] left-[6%] right-[6%] bg-slate-900/90 text-white border-y border-white py-0.5 text-[10px] font-extrabold tracking-widest text-center rounded">
+          VERKKO
+        </div>
+      `;
+
+      scenario.players.forEach((p) => {
+        const isLiberoSub = libInfo.activePlayerId === p.id;
+        const effectiveId = isLiberoSub ? 'L' : p.id;
+        const replacedRoleId = isLiberoSub ? p.id : null;
+        const meta = ROLE_META[effectiveId];
+        const info = getPlayerDisplayInfo(effectiveId, replacedRoleId);
+        const pos = getInterpolatedPos(p, eased);
+        html += `
+          <div
+            style="left: ${pos.x}%; top: ${pos.y}%;"
+            class="absolute -translate-x-1/2 -translate-y-1/2 px-1.5 min-w-[30px] h-7 sm:h-8 rounded-full border ${meta.bgClass} shadow flex items-center justify-center text-[10px] font-extrabold whitespace-nowrap"
+          >
+            ${info.badgePrimary}
+          </div>
+        `;
+      });
+
+      containerEl.innerHTML = html;
+    }
+
+    function renderTactics(rotData, scenario) {
+      const modeLabel = state.mode === 'syotto' ? 'Syöttö' : 'Vastaanotto';
+      const libInfo = getLiberoSubstitutionInfo(rotData.id, state.mode, scenario);
+
+      tacticModePillEl.textContent = `${rotData.name} • ${modeLabel}`;
+      tacticTitleEl.textContent = scenario.title || `${rotData.name} – ${modeLabel}`;
+      tacticSummaryEl.textContent = scenario.summary || 'Ei erillistä taktiikkakuvausta.';
+      ambiguityNoteEl.textContent =
+        scenario.ambiguity ||
+        'Muokattu tai itse luotu rotaatio. Voit säätää pelaajien sijainteja ja reittejä "Muokkaa tämän kuvion reittejä" -painikkeella.';
+
+      movementListEl.innerHTML = '';
+      scenario.players.forEach((p) => {
+        const isLiberoSub = libInfo.activePlayerId === p.id;
+        const isKtServingNoLibero = libInfo.isBenchOnServe && libInfo.replacedRole === p.id;
+        const effectiveId = isLiberoSub ? 'L' : p.id;
+        const replacedRoleId = isLiberoSub ? p.id : null;
+
+        const meta = ROLE_META[effectiveId];
+        const info = getPlayerDisplayInfo(effectiveId, replacedRoleId);
+        const li = document.createElement('li');
+        li.className = isLiberoSub
+          ? 'flex items-start gap-2.5 p-2.5 rounded-xl bg-yellow-400/10 border border-yellow-400/35'
+          : isKtServingNoLibero
+          ? 'flex items-start gap-2.5 p-2.5 rounded-xl bg-sky-500/10 border border-sky-400/35'
+          : 'flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-950/65 border border-slate-800/90';
+
+        const extraRuleNote = isKtServingNoLibero
+          ? ` <span class="text-amber-300 font-semibold">(Syöttövuoro – Libero ei syötä koskaan)</span>`
+          : '';
+
+        li.innerHTML = `
+          <span class="px-1.5 min-w-[32px] h-7 rounded-full border ${meta.bgClass} flex items-center justify-center text-[10px] font-extrabold shrink-0 mt-0.5 whitespace-nowrap">
+            ${info.badgePrimary}
+          </span>
+          <div class="leading-snug text-slate-300">
+            <span class="font-semibold ${isLiberoSub ? 'text-yellow-200' : 'text-white'}">${info.fullDisplay}:</span> ${p.desc || 'Pysyy alueellaan.'}${extraRuleNote}
+          </div>
+        `;
+        movementListEl.appendChild(li);
+      });
+    }
+
+    function renderBenchOverview() {
+      if (!benchOverviewGridEl) return;
+      benchOverviewGridEl.innerHTML = '';
+      state.bench.forEach((slot, idx) => {
+        const num = (slot.number || '').trim();
+        const name = (slot.name || '').trim();
+        const role = (slot.role || '').trim();
+        const isEmpty = !num && !name && !role;
+
+        const card = document.createElement('div');
+        card.className = isEmpty
+          ? 'flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-slate-950/45 border border-slate-800/70 text-slate-500'
+          : 'flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-slate-950/85 border border-emerald-500/25 text-slate-200';
+
+        card.innerHTML = `
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-6 h-6 rounded-lg ${isEmpty ? 'bg-slate-800/80 text-slate-500' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'} flex items-center justify-center text-[11px] font-bold shrink-0">
+              ${num ? '#' + num : idx + 1}
+            </span>
+            <span class="truncate font-medium ${isEmpty ? 'italic text-slate-500' : 'text-white'}">
+              ${name || 'Vapaa paikka ' + (idx + 1)}
+            </span>
+          </div>
+          ${
+            role
+              ? `<span class="px-2 py-0.5 rounded-md bg-slate-800 text-emerald-300 border border-slate-700 text-[10px] font-bold shrink-0">${role}</span>`
+              : ''
+          }
+        `;
+        benchOverviewGridEl.appendChild(card);
+      });
+    }
+
+    function updateTimelineUI() {
+      const pct = Math.round(state.progress * 100);
+      sliderEl.value = String(pct);
+
+      let stageText = 'Alkupaikka';
+      let badgeText = 'Lähtömuodostelma';
+      let badgeClasses = 'px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30';
+
+      if (pct > 0 && pct < 100) {
+        stageText = 'Siirtymä käynnissä';
+        badgeText = 'Liikkeessä';
+        badgeClasses = 'px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-400/20 text-amber-300 border border-amber-400/30';
+      } else if (pct >= 100) {
+        stageText = 'Loppupaikka';
+        badgeText = 'Loppuasema';
+        badgeClasses = 'px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/30';
+      }
+
+      progressLabelEl.textContent = `${pct}% (${stageText})`;
+      phaseBadgeEl.textContent = badgeText;
+      phaseBadgeEl.className = badgeClasses;
+    }
+
+    function updatePlayButton() {
+      if (state.playing) {
+        playIconEl.textContent = '⏸';
+        playTextEl.textContent = 'Tauko';
+      } else {
+        playIconEl.textContent = '▶';
+        playTextEl.textContent = state.progress >= 0.99 ? 'Toista uudelleen' : 'Toista';
+      }
+    }
+
+    function syncAll() {
+      const allMap = getAllRotationsMap();
+      const rotData = allMap[state.rotation] || allMap['1'];
+      const scenario = rotData[state.mode];
+
+      renderRoleLegendAndLabelButtons();
+      renderRotationTabs();
+      updateModeButtons();
+
+      const modeUpper = state.mode === 'syotto' ? 'SYÖTTÖ' : 'VASTAANOTTO';
+      courtHeadingEl.textContent = `${rotData.name} – ${modeUpper}`;
+      courtSubheadingEl.textContent =
+        state.mode === 'syotto'
+          ? 'Syöttömuodostelma ja siirtymä perusmuotoon'
+          : 'Vastaanottomuodostelma ja siirtymä hyökkäys-/pelimuotoon';
+
+      if (rotData.isCustom || state.overriddenDefaults[rotData.id]) {
+        customRotBadgeEl.classList.remove('hidden');
+        customRotBadgeEl.textContent = rotData.isCustom ? 'Oma rotaatio' : 'Muokattu';
+      } else {
+        customRotBadgeEl.classList.add('hidden');
+      }
+
+      const libInfo = getLiberoSubstitutionInfo(rotData.id, state.mode, scenario);
+      if (!state.libero.enabled) {
+        liberoStatusBadgeEl.classList.add('hidden');
+      } else if (libInfo.activePlayerId) {
+        const repShort = `${ROLE_META[libInfo.activePlayerId].label}${ROLE_META[libInfo.activePlayerId].subLabel || ''}`;
+        const libName = (state.roster.L && state.roster.L.name && state.roster.L.name.trim()) || 'Libero';
+        liberoStatusBadgeEl.classList.remove('hidden');
+        liberoStatusBadgeEl.className =
+          'px-2.5 py-0.5 rounded-full text-xs font-bold bg-yellow-400/20 text-yellow-200 border border-yellow-400/40';
+        liberoStatusBadgeEl.textContent = `🛡️ ${libName} kentällä (${repShort}:n tilalla)`;
+      } else if (libInfo.isBenchOnServe) {
+        const repShort = `${ROLE_META[libInfo.replacedRole].label}${ROLE_META[libInfo.replacedRole].subLabel || ''}`;
+        liberoStatusBadgeEl.classList.remove('hidden');
+        liberoStatusBadgeEl.className =
+          'px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-800 text-amber-200 border border-amber-400/35';
+        liberoStatusBadgeEl.textContent = `${repShort} syöttää – Libero ei syötä koskaan`;
+      } else {
+        liberoStatusBadgeEl.classList.add('hidden');
+      }
+
+      compareRotLabel1El.textContent = rotData.name;
+      compareRotLabel2El.textContent = rotData.name;
+
+      if (state.compareBoth) {
+        singleCourtWrapperEl.classList.add('hidden');
+        compareCourtWrapperEl.classList.remove('hidden');
+        compareCourtWrapperEl.classList.add('grid');
+        renderMiniCourt(miniCourtSyottoEl, rotData.syotto, state.progress, rotData.id, 'syotto');
+        renderMiniCourt(miniCourtVastaanottoEl, rotData.vastaanotto, state.progress, rotData.id, 'vastaanotto');
+      } else {
+        singleCourtWrapperEl.classList.remove('hidden');
+        compareCourtWrapperEl.classList.add('hidden');
+        compareCourtWrapperEl.classList.remove('grid');
+        renderArrows(scenario, rotData.id, state.mode);
+        renderPlayers(scenario, state.progress, rotData.id, state.mode);
+      }
+
+      renderTactics(rotData, scenario);
+      renderBenchOverview();
+      updateTimelineUI();
+      updatePlayButton();
+    }
+
+    function startAnimation(fromStart = false) {
+      if (fromStart || state.progress >= 0.99) {
+        state.progress = 0;
+      }
+      state.playing = true;
+      state.lastTimestamp = null;
+      updatePlayButton();
+      requestAnimationFrame(animationLoop);
+    }
+
+    function animationLoop(timestamp) {
+      if (!state.playing) return;
+      if (state.lastTimestamp === null) {
+        state.lastTimestamp = timestamp;
+      }
+
+      const dt = (timestamp - state.lastTimestamp) / 1000;
+      state.lastTimestamp = timestamp;
+
+      const duration = 1.8 / state.speed;
+      state.progress = Math.min(1, state.progress + dt / duration);
+
+      const allMap = getAllRotationsMap();
+      const rotData = allMap[state.rotation] || allMap['1'];
+      const scenario = rotData[state.mode];
+
+      if (state.compareBoth) {
+        renderMiniCourt(miniCourtSyottoEl, rotData.syotto, state.progress, rotData.id, 'syotto');
+        renderMiniCourt(miniCourtVastaanottoEl, rotData.vastaanotto, state.progress, rotData.id, 'vastaanotto');
+      } else {
+        renderPlayers(scenario, state.progress, rotData.id, state.mode);
+      }
+      updateTimelineUI();
+
+      if (state.progress >= 1) {
+        state.playing = false;
+        updatePlayButton();
+      } else {
+        requestAnimationFrame(animationLoop);
+      }
+    }
+
+    // =========================================================================
+    // KOKOONPANO, PELAAJIEN NIMET, LIBERO-AUTOMAATTIVAIHTO & 8 VAIHTOPELAAJAA
+    // =========================================================================
+    const rosterModalEl = document.getElementById('roster-modal');
+    const rosterInputsGridEl = document.getElementById('roster-inputs-grid');
+    const benchInputsGridEl = document.getElementById('bench-inputs-grid');
+    const modalLiberoEnabledEl = document.getElementById('modal-libero-enabled');
+    const modalLiberoTargetEl = document.getElementById('modal-libero-target');
+
+    function openRosterModal() {
+      rosterInputsGridEl.innerHTML = '';
+      ROSTER_EDIT_IDS.forEach((id) => {
+        const meta = ROLE_META[id];
+        const cur = state.roster[id] || { name: '', number: '' };
+        const roleShort = `${meta.label}${meta.subLabel || ''}`;
+        const isLibero = id === 'L';
+
+        const card = document.createElement('div');
+        card.className = isLibero
+          ? 'p-3 rounded-xl bg-yellow-400/10 border border-yellow-400/40 space-y-2 sm:col-span-2'
+          : 'p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2';
+        card.innerHTML = `
+          <div class="flex items-center gap-2">
+            <span class="w-7 h-7 rounded-full border ${meta.bgClass} flex items-center justify-center text-xs font-extrabold">${roleShort}</span>
+            <span class="text-sm font-bold ${isLibero ? 'text-yellow-200' : 'text-white'}">${meta.fullName}</span>
+          </div>
+          <div class="flex gap-2">
+            <input
+              type="text"
+              data-roster-field="name"
+              data-player-id="${id}"
+              value="${cur.name.replace(/"/g, '&quot;')}"
+              placeholder="${isLibero ? 'Liberon nimi' : 'Pelaajan nimi'}"
+              class="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
+            />
+            <input
+              type="text"
+              data-roster-field="number"
+              data-player-id="${id}"
+              value="${cur.number.replace(/"/g, '&quot;')}"
+              placeholder="Nro"
+              maxlength="3"
+              class="w-16 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-sm text-center text-white focus:outline-none focus:border-amber-400"
+            />
+          </div>
+        `;
+        rosterInputsGridEl.appendChild(card);
+      });
+
+      rosterInputsGridEl.querySelectorAll('input').forEach((inp) => {
+        inp.addEventListener('input', (e) => {
+          const pid = e.target.dataset.playerId;
+          const field = e.target.dataset.rosterField;
+          state.roster[pid][field] = e.target.value;
+          if (field === 'name' && e.target.value.trim().length > 0 && state.labelMode === 'role') {
+            state.labelMode = 'both';
+          }
+          persistAll();
+          syncAll();
+        });
+      });
+
+      // Täytetään 8 vaihtopelaajapaikkaa
+      benchInputsGridEl.innerHTML = '';
+      state.bench.forEach((slot, idx) => {
+        const row = document.createElement('div');
+        row.className = 'p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center gap-2';
+        row.innerHTML = `
+          <span class="w-6 h-6 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 flex items-center justify-center text-xs font-bold shrink-0">
+            ${idx + 1}
+          </span>
+          <input
+            type="text"
+            data-bench-idx="${idx}"
+            data-bench-field="number"
+            value="${(slot.number || '').replace(/"/g, '&quot;')}"
+            placeholder="#"
+            maxlength="3"
+            aria-label="Vaihtopelaaja ${idx + 1} pelinumero"
+            class="w-12 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-center text-white focus:outline-none focus:border-emerald-400"
+          />
+          <input
+            type="text"
+            data-bench-idx="${idx}"
+            data-bench-field="name"
+            value="${(slot.name || '').replace(/"/g, '&quot;')}"
+            placeholder="Vaihtopelaajan nimi"
+            aria-label="Vaihtopelaaja ${idx + 1} nimi"
+            class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-400"
+          />
+          <input
+            type="text"
+            data-bench-idx="${idx}"
+            data-bench-field="role"
+            value="${(slot.role || '').replace(/"/g, '&quot;')}"
+            placeholder="Rooli"
+            maxlength="8"
+            aria-label="Vaihtopelaaja ${idx + 1} pelipaikka"
+            class="w-16 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-center text-emerald-200 focus:outline-none focus:border-emerald-400"
+          />
+        `;
+        benchInputsGridEl.appendChild(row);
+      });
+
+      benchInputsGridEl.querySelectorAll('input').forEach((inp) => {
+        inp.addEventListener('input', (e) => {
+          const idx = Number(e.target.dataset.benchIdx);
+          const field = e.target.dataset.benchField;
+          if (state.bench[idx]) {
+            state.bench[idx][field] = e.target.value;
+            persistAll();
+            renderBenchOverview();
+          }
+        });
+      });
+
+      modalLiberoEnabledEl.checked = Boolean(state.libero.enabled);
+      modalLiberoTargetEl.value = state.libero.target;
+
+      renderRoleLegendAndLabelButtons();
+      rosterModalEl.classList.remove('hidden');
+    }
+
+    headerLiberoTargetEl.addEventListener('change', (e) => {
+      state.libero.target = e.target.value;
+      persistAll();
+      syncAll();
+      const label =
+        e.target.value === 'both'
+          ? 'Molemmat (KT1 & KT2)'
+          : e.target.value === 'KT2'
+          ? 'Vain KT2 (Rotaatio 1 & 6)'
+          : 'Vain KT1 (Rotaatio 4 & 3)';
+      showToast(`Liberon automaattivaihto: ${label}`);
+    });
+
+    modalLiberoEnabledEl.addEventListener('change', (e) => {
+      state.libero.enabled = e.target.checked;
+      persistAll();
+      syncAll();
+    });
+
+    modalLiberoTargetEl.addEventListener('change', (e) => {
+      state.libero.target = e.target.value;
+      persistAll();
+      syncAll();
+    });
+
+    btnToggleLibero.addEventListener('click', () => {
+      state.libero.enabled = !state.libero.enabled;
+      persistAll();
+      syncAll();
+      showToast(state.libero.enabled ? 'Libero kytketty PÄÄLLE.' : 'Libero kytketty POIS.');
+    });
+
+    function closeRosterModal() {
+      rosterModalEl.classList.add('hidden');
+      persistAll();
+      syncAll();
+    }
+
+    document.getElementById('btn-open-roster').addEventListener('click', openRosterModal);
+    document.getElementById('btn-edit-bench-quick').addEventListener('click', openRosterModal);
+    document.getElementById('btn-close-roster').addEventListener('click', closeRosterModal);
+    document.getElementById('btn-save-roster').addEventListener('click', () => {
+      closeRosterModal();
+      showToast('Pelaajien nimet, libero ja vaihtopelaajat tallennettu.');
+    });
+
+    document.getElementById('btn-clear-roster-names').addEventListener('click', () => {
+      ROSTER_EDIT_IDS.forEach((id) => {
+        state.roster[id] = { name: '', number: '' };
+      });
+      state.bench = deepClone(DEFAULT_BENCH);
+      state.labelMode = 'role';
+      persistAll();
+      openRosterModal();
+      syncAll();
+      showToast('Nimet, numerot ja vaihtopelaajat tyhjennetty.');
+    });
+
+    document.querySelectorAll('.label-mode-btn, .modal-label-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.labelMode = btn.dataset.labelMode;
+        persistAll();
+        syncAll();
+      });
+    });
+
+    // =========================================================================
+    // ROTAATIOEDITORI (UUSI ROTAATIO / MUOKKAA TÄMÄN KUVION REITTEJÄ)
+    // =========================================================================
+    const editorModalEl = document.getElementById('editor-modal');
+    const editorCourtEl = document.getElementById('editor-court');
+    const editorHandlesLayerEl = document.getElementById('editor-handles-layer');
+    const editorPathsGroupEl = document.getElementById('editor-paths-group');
+    const editorRotNameInput = document.getElementById('editor-rot-name');
+    const editorScenarioTitleInput = document.getElementById('editor-scenario-title');
+    const editorScenarioSummaryInput = document.getElementById('editor-scenario-summary');
+    const editorPlayerNotesEl = document.getElementById('editor-player-notes');
+    const editorModeSyottoBtn = document.getElementById('editor-mode-syotto');
+    const editorModeVastaanottoBtn = document.getElementById('editor-mode-vastaanotto');
+    const deleteCustomRotBtn = document.getElementById('btn-delete-custom-rot');
+
+    function createBlankRotationTemplate(newId, name) {
+      const basePlayers = [
+        { id: 'H', start: { x: 22, y: 20 }, mid: { x: 22, y: 21 }, end: { x: 22, y: 22 }, desc: 'Hyökkääjä vasemmalla etukentällä.' },
+        { id: 'KT1', start: { x: 50, y: 20 }, mid: { x: 50, y: 19 }, end: { x: 50, y: 18 }, desc: 'Keskipelaaja verkolla.' },
+        { id: 'YP1', start: { x: 78, y: 20 }, mid: { x: 78, y: 21 }, end: { x: 78, y: 22 }, desc: 'Yleispelaaja oikealla etukentällä.' },
+        { id: 'YP2', start: { x: 22, y: 74 }, mid: { x: 22, y: 73 }, end: { x: 22, y: 72 }, desc: 'Vastaanotto / puolustus vasemmalla takana.' },
+        { id: 'KT2', start: { x: 50, y: 74 }, mid: { x: 50, y: 74 }, end: { x: 50, y: 74 }, desc: 'Keskialueen puolustus takana.' },
+        { id: 'P', start: { x: 78, y: 76 }, mid: { x: 68, y: 48 }, end: { x: 64, y: 24 }, desc: 'Passari nousee passipaikalle verkon tuntumaan.' }
+      ];
+
+      return {
+        id: newId,
+        shortLabel: name.slice(0, 6),
+        name,
+        isCustom: true,
+        syotto: {
+          title: `${name} – Syöttö`,
+          summary: 'Oma syöttömuodostelma ja siirtymät.',
+          ambiguity: 'Itse luotu rotaatiokuvio.',
+          players: deepClone(basePlayers),
+          arrows: []
+        },
+        vastaanotto: {
+          title: `${name} – Vastaanotto`,
+          summary: 'Oma vastaanottomuodostelma ja liikkeet.',
+          ambiguity: 'Itse luotu rotaatiokuvio.',
+          players: deepClone(basePlayers),
+          arrows: []
+        }
+      };
+    }
+
+    function openEditorModal(isNew) {
+      editorState.isOpen = true;
+      editorState.isNew = isNew;
+      editorState.mode = state.mode;
+      editorState.editPoint = 'all';
+
+      if (isNew) {
+        const customNums = Object.keys(state.customRotations).length;
+        const nextOrderNum = 7 + customNums;
+        const newId = 'custom_' + Date.now();
+        editorState.editingId = newId;
+        editorState.draft = createBlankRotationTemplate(newId, `Rotaatio ${nextOrderNum}`);
+        document.getElementById('editor-modal-title').textContent = 'Uusi rotaatio';
+        deleteCustomRotBtn.classList.add('hidden');
+      } else {
+        const allMap = getAllRotationsMap();
+        const current = deepClone(allMap[state.rotation] || allMap['1']);
+        editorState.editingId = current.id;
+        editorState.draft = current;
+        document.getElementById('editor-modal-title').textContent = `Muokkaa kuviota: ${current.name}`;
+        if (current.isCustom) {
+          deleteCustomRotBtn.classList.remove('hidden');
+        } else {
+          deleteCustomRotBtn.classList.add('hidden');
+        }
+      }
+
+      normalizeRotationObj(editorState.draft);
+      syncEditorFormFields();
+      renderEditorCanvas();
+      editorModalEl.classList.remove('hidden');
+    }
+
+    function closeEditorModal() {
+      editorState.isOpen = false;
+      editorState.dragging = null;
+      editorModalEl.classList.add('hidden');
+    }
+
+    function syncEditorFormFields() {
+      const draft = editorState.draft;
+      const scen = draft[editorState.mode];
+
+      editorRotNameInput.value = draft.name;
+      editorScenarioTitleInput.value = scen.title || '';
+      editorScenarioSummaryInput.value = scen.summary || '';
+
+      const isSyotto = editorState.mode === 'syotto';
+      editorModeSyottoBtn.className = isSyotto
+        ? 'py-2 rounded-lg text-xs font-bold bg-emerald-500 text-slate-950 cursor-pointer'
+        : 'py-2 rounded-lg text-xs font-bold text-slate-300 hover:bg-slate-800 cursor-pointer';
+      editorModeVastaanottoBtn.className = !isSyotto
+        ? 'py-2 rounded-lg text-xs font-bold bg-sky-400 text-slate-950 cursor-pointer'
+        : 'py-2 rounded-lg text-xs font-bold text-slate-300 hover:bg-slate-800 cursor-pointer';
+
+      document.querySelectorAll('.edit-point-btn').forEach((btn) => {
+        const active = btn.dataset.editPoint === editorState.editPoint;
+        btn.className = active
+          ? 'edit-point-btn px-2.5 py-1.5 rounded-lg font-bold bg-amber-400 text-slate-950 cursor-pointer'
+          : 'edit-point-btn px-2.5 py-1.5 rounded-lg font-bold text-slate-300 hover:bg-slate-800 cursor-pointer';
+      });
+
+      editorPlayerNotesEl.innerHTML = '';
+      scen.players.forEach((p) => {
+        const meta = ROLE_META[p.id];
+        const info = getPlayerDisplayInfo(p.id);
+        const row = document.createElement('div');
+        row.className = 'p-2 rounded-lg bg-slate-900 border border-slate-800 space-y-1.5';
+        row.innerHTML = `
+          <div class="flex items-center gap-2">
+            <span class="px-1.5 min-w-[34px] h-6 rounded-full border ${meta.bgClass} flex items-center justify-center text-[10px] font-extrabold shrink-0">
+              ${info.badgePrimary}
+            </span>
+            <input
+              type="text"
+              data-note-player="${p.id}"
+              value="${(p.desc || '').replace(/"/g, '&quot;')}"
+              placeholder="Tehtävä tässä kuviossa..."
+              class="flex-1 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-400"
+            />
+          </div>
+          <div class="grid grid-cols-3 gap-1 text-[10px] text-slate-400">
+            <div class="flex items-center gap-0.5">
+              <span>start:</span>
+              <input type="number" min="6" max="94" step="1" data-coord="${p.id}:start:x" value="${Math.round(p.start.x)}" class="w-10 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-white" />
+              <input type="number" min="8" max="94" step="1" data-coord="${p.id}:start:y" value="${Math.round(p.start.y)}" class="w-10 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-white" />
+            </div>
+            <div class="flex items-center gap-0.5">
+              <span>mid:</span>
+              <input type="number" min="6" max="94" step="1" data-coord="${p.id}:mid:x" value="${Math.round(p.mid.x)}" class="w-10 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-white" />
+              <input type="number" min="8" max="94" step="1" data-coord="${p.id}:mid:y" value="${Math.round(p.mid.y)}" class="w-10 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-white" />
+            </div>
+            <div class="flex items-center gap-0.5">
+              <span>end:</span>
+              <input type="number" min="6" max="94" step="1" data-coord="${p.id}:end:x" value="${Math.round(p.end.x)}" class="w-10 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-white" />
+              <input type="number" min="8" max="94" step="1" data-coord="${p.id}:end:y" value="${Math.round(p.end.y)}" class="w-10 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-white" />
+            </div>
+          </div>
+        `;
+        editorPlayerNotesEl.appendChild(row);
+      });
+
+      editorPlayerNotesEl.querySelectorAll('input[data-note-player]').forEach((inp) => {
+        inp.addEventListener('input', (e) => {
+          const pid = e.target.dataset.notePlayer;
+          const targetPlayer = scen.players.find((pl) => pl.id === pid);
+          if (targetPlayer) targetPlayer.desc = e.target.value;
+        });
+      });
+
+      editorPlayerNotesEl.querySelectorAll('input[data-coord]').forEach((inp) => {
+        inp.addEventListener('change', (e) => {
+          const [pid, pt, axis] = e.target.dataset.coord.split(':');
+          const targetPlayer = scen.players.find((pl) => pl.id === pid);
+          if (!targetPlayer) return;
+          const num = Number(e.target.value);
+          if (Number.isNaN(num)) return;
+          targetPlayer[pt][axis] = Math.max(6, Math.min(94, num));
+          renderEditorCanvas();
+        });
+      });
+    }
+
+    function renderEditorCanvas() {
+      const scen = editorState.draft[editorState.mode];
+      normalizeScenario(scen);
+
+      let pathsHtml = '';
+      editorHandlesLayerEl.innerHTML = '';
+
+      scen.players.forEach((p) => {
+        const meta = ROLE_META[p.id];
+        const info = getPlayerDisplayInfo(p.id);
+        const color = meta.arrowColor;
+        const markerId = `arrow-${color.replace('#', '')}`;
+
+        pathsHtml += `
+          <path
+            d="M ${p.start.x} ${p.start.y} Q ${p.mid.x} ${p.mid.y} ${p.end.x} ${p.end.y}"
+            fill="none"
+            stroke="rgba(15, 23, 42, 0.55)"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+          <path
+            d="M ${p.start.x} ${p.start.y} Q ${p.mid.x} ${p.mid.y} ${p.end.x} ${p.end.y}"
+            fill="none"
+            stroke="${color}"
+            stroke-width="1.05"
+            stroke-linecap="round"
+            marker-end="url(#${markerId})"
+          />
+          <line x1="${p.start.x}" y1="${p.start.y}" x2="${p.mid.x}" y2="${p.mid.y}" stroke="rgba(255,255,255,0.25)" stroke-width="0.5" stroke-dasharray="1.5 1.5" />
+          <line x1="${p.mid.x}" y1="${p.mid.y}" x2="${p.end.x}" y2="${p.end.y}" stroke="rgba(255,255,255,0.25)" stroke-width="0.5" stroke-dasharray="1.5 1.5" />
+        `;
+
+        const showStart = editorState.editPoint === 'start' || editorState.editPoint === 'all';
+        const showMid = editorState.editPoint === 'mid' || editorState.editPoint === 'all';
+        const showEnd = editorState.editPoint === 'end' || editorState.editPoint === 'all';
+
+        if (showStart) {
+          const startHandle = document.createElement('div');
+          startHandle.className = `editor-draggable absolute -translate-x-1/2 -translate-y-1/2 px-1.5 min-w-[38px] h-9 rounded-full border-2 ${meta.bgClass} shadow-lg flex flex-col items-center justify-center text-[10px] font-extrabold`;
+          startHandle.style.left = `${p.start.x}%`;
+          startHandle.style.top = `${p.start.y}%`;
+          startHandle.dataset.playerId = p.id;
+          startHandle.dataset.pointType = 'start';
+          startHandle.title = `${info.fullDisplay} – Lähtöpiste (start) – raahaa`;
+          startHandle.innerHTML = `<span>${info.badgePrimary}</span><span class="text-[8px] opacity-85">START</span>`;
+          editorHandlesLayerEl.appendChild(startHandle);
+        }
+
+        if (showMid) {
+          const midHandle = document.createElement('div');
+          midHandle.className = 'editor-draggable absolute -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-900 border-2 border-white shadow flex items-center justify-center text-[8px] font-bold text-amber-300';
+          midHandle.style.left = `${p.mid.x}%`;
+          midHandle.style.top = `${p.mid.y}%`;
+          midHandle.dataset.playerId = p.id;
+          midHandle.dataset.pointType = 'mid';
+          midHandle.title = `${info.fullDisplay} – Kaari (mid) – raahaa`;
+          midHandle.textContent = '•';
+          editorHandlesLayerEl.appendChild(midHandle);
+        }
+
+        if (showEnd) {
+          const endHandle = document.createElement('div');
+          endHandle.className = `editor-draggable absolute -translate-x-1/2 -translate-y-1/2 px-1.5 min-w-[36px] h-8 rounded-xl border-2 border-dashed ${meta.bgClass} opacity-95 shadow-lg flex flex-col items-center justify-center text-[9px] font-extrabold`;
+          endHandle.style.left = `${p.end.x}%`;
+          endHandle.style.top = `${p.end.y}%`;
+          endHandle.dataset.playerId = p.id;
+          endHandle.dataset.pointType = 'end';
+          endHandle.title = `${info.fullDisplay} – Loppupiste (end) – raahaa`;
+          endHandle.innerHTML = `<span>${info.badgePrimary}</span><span class="text-[8px] opacity-90">END</span>`;
+          editorHandlesLayerEl.appendChild(endHandle);
+        }
+      });
+
+      editorPathsGroupEl.innerHTML = pathsHtml;
+    }
+
+    editorHandlesLayerEl.addEventListener('pointerdown', (e) => {
+      const target = e.target.closest('.editor-draggable');
+      if (!target) return;
+      e.preventDefault();
+      editorState.dragging = {
+        playerId: target.dataset.playerId,
+        pointType: target.dataset.pointType
+      };
+      target.setPointerCapture(e.pointerId);
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!editorState.isOpen || !editorState.dragging) return;
+      const rect = editorCourtEl.getBoundingClientRect();
+      const rawX = ((e.clientX - rect.left) / rect.width) * 100;
+      const rawY = ((e.clientY - rect.top) / rect.height) * 100;
+      const clampedX = Math.round(Math.max(6, Math.min(94, rawX)) * 10) / 10;
+      const clampedY = Math.round(Math.max(8, Math.min(94, rawY)) * 10) / 10;
+
+      const scen = editorState.draft[editorState.mode];
+      const player = scen.players.find((pl) => pl.id === editorState.dragging.playerId);
+      if (!player) return;
+
+      const pt = editorState.dragging.pointType;
+      const prevStart = { ...player.start };
+      const prevEnd = { ...player.end };
+
+      player[pt] = { x: clampedX, y: clampedY };
+
+      if (pt === 'start' || pt === 'end') {
+        const oldMidX = (prevStart.x + prevEnd.x) / 2;
+        const oldMidY = (prevStart.y + prevEnd.y) / 2;
+        if (Math.hypot(player.mid.x - oldMidX, player.mid.y - oldMidY) < 3) {
+          player.mid = {
+            x: Math.round(((player.start.x + player.end.x) / 2) * 10) / 10,
+            y: Math.round(((player.start.y + player.end.y) / 2) * 10) / 10
+          };
+        }
+      }
+
+      renderEditorCanvas();
+    });
+
+    window.addEventListener('pointerup', () => {
+      if (editorState.dragging && editorState.isOpen) {
+        syncEditorFormFields();
+      }
+      editorState.dragging = null;
+    });
+
+    document.getElementById('btn-open-editor-new').addEventListener('click', () => openEditorModal(true));
+    document.getElementById('btn-open-editor-edit').addEventListener('click', () => openEditorModal(false));
+    document.getElementById('btn-close-editor').addEventListener('click', closeEditorModal);
+    document.getElementById('btn-cancel-editor').addEventListener('click', closeEditorModal);
+
+    editorModeSyottoBtn.addEventListener('click', () => {
+      saveCurrentEditorInputsToDraft();
+      editorState.mode = 'syotto';
+      syncEditorFormFields();
+      renderEditorCanvas();
+    });
+
+    editorModeVastaanottoBtn.addEventListener('click', () => {
+      saveCurrentEditorInputsToDraft();
+      editorState.mode = 'vastaanotto';
+      syncEditorFormFields();
+      renderEditorCanvas();
+    });
+
+    document.querySelectorAll('.edit-point-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        editorState.editPoint = btn.dataset.editPoint;
+        syncEditorFormFields();
+        renderEditorCanvas();
+      });
+    });
+
+    document.getElementById('btn-editor-copy-start-to-end').addEventListener('click', () => {
+      const scen = editorState.draft[editorState.mode];
+      scen.players.forEach((p) => {
+        p.end = { ...p.start };
+        p.mid = { ...p.start };
+      });
+      syncEditorFormFields();
+      renderEditorCanvas();
+      showToast('Lähtöpisteet kopioitu loppupisteiksi.');
+    });
+
+    document.getElementById('btn-editor-reset-mid').addEventListener('click', () => {
+      const scen = editorState.draft[editorState.mode];
+      scen.players.forEach((p) => {
+        p.mid = {
+          x: Math.round(((p.start.x + p.end.x) / 2) * 10) / 10,
+          y: Math.round(((p.start.y + p.end.y) / 2) * 10) / 10
+        };
+      });
+      renderEditorCanvas();
+      showToast('Kaaret suoristettu.');
+    });
+
+    function saveCurrentEditorInputsToDraft() {
+      const scen = editorState.draft[editorState.mode];
+      const nameVal = editorRotNameInput.value.trim();
+      if (nameVal) {
+        editorState.draft.name = nameVal;
+        editorState.draft.shortLabel = nameVal.slice(0, 6);
+      }
+      scen.title =
+        editorScenarioTitleInput.value.trim() ||
+        `${editorState.draft.name} – ${editorState.mode === 'syotto' ? 'Syöttö' : 'Vastaanotto'}`;
+      scen.summary = editorScenarioSummaryInput.value.trim();
+      scen.arrows = scen.players
+        .filter((p) => Math.hypot(p.end.x - p.start.x, p.end.y - p.start.y) > 2.5)
+        .map((p) => ({ fromId: p.id, curve: 0, dashed: false }));
+    }
+
+    function commitDraftToState() {
+      saveCurrentEditorInputsToDraft();
+      const draftCopy = deepClone(editorState.draft);
+
+      if (draftCopy.isCustom) {
+        state.customRotations[draftCopy.id] = draftCopy;
+      } else {
+        state.overriddenDefaults[draftCopy.id] = draftCopy;
+      }
+      state.rotation = draftCopy.id;
+      state.mode = editorState.mode;
+      persistAll();
+    }
+
+    document.getElementById('btn-editor-preview').addEventListener('click', () => {
+      commitDraftToState();
+      closeEditorModal();
+      syncAll();
+      startAnimation(true);
+    });
+
+    document.getElementById('btn-save-editor').addEventListener('click', () => {
+      commitDraftToState();
+      closeEditorModal();
+      state.progress = 0;
+      syncAll();
+      startAnimation(true);
+      showToast(`Rotaatio "${editorState.draft.name}" tallennettu.`);
+    });
+
+    deleteCustomRotBtn.addEventListener('click', () => {
+      const id = editorState.editingId;
+      if (state.customRotations[id]) {
+        delete state.customRotations[id];
+        state.rotation = '1';
+        persistAll();
+        closeEditorModal();
+        syncAll();
+        showToast('Oma rotaatio poistettu.');
+      }
+    });
+
+    // =========================================================================
+    // JSON-VIENTI / TUONTI JA OLETUSTEN PALAUTUS
+    // =========================================================================
+    document.getElementById('btn-export-json').addEventListener('click', () => {
+      const payload = {
+        app: 'U15-Lentopallo-Rotaatiot',
+        exportedAt: new Date().toISOString(),
+        roster: state.roster,
+        bench: state.bench,
+        labelMode: state.labelMode,
+        libero: state.libero,
+        customRotations: state.customRotations,
+        overriddenDefaults: state.overriddenDefaults
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'u15_lentopallo_rotaatiot.json';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Kokoonpano, vaihtopelaajat ja rotaatiot viety JSON-tiedostoksi.');
+    });
+
+    document.getElementById('input-import-json').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const data = JSON.parse(ev.target.result);
+          if (data.roster) state.roster = data.roster;
+          if (Array.isArray(data.bench)) {
+            state.bench = Array.from({ length: BENCH_SLOTS_COUNT }, (_, i) => ({
+              number: String((data.bench[i] && data.bench[i].number) || ''),
+              name: String((data.bench[i] && data.bench[i].name) || ''),
+              role: String((data.bench[i] && data.bench[i].role) || '')
+            }));
+          }
+          if (data.labelMode && ['role', 'both', 'name'].includes(data.labelMode)) {
+            state.labelMode = data.labelMode;
+          }
+          if (data.libero) {
+            state.libero = {
+              enabled: Boolean(data.libero.enabled),
+              target: ['both', 'KT1', 'KT2'].includes(data.libero.target) ? data.libero.target : 'both'
+            };
+          }
+          if (data.customRotations && typeof data.customRotations === 'object') {
+            Object.keys(data.customRotations).forEach((k) => {
+              state.customRotations[k] = normalizeRotationObj(data.customRotations[k]);
+            });
+          }
+          if (data.overriddenDefaults && typeof data.overriddenDefaults === 'object') {
+            Object.keys(data.overriddenDefaults).forEach((k) => {
+              state.overriddenDefaults[k] = normalizeRotationObj(data.overriddenDefaults[k]);
+            });
+          }
+          persistAll();
+          syncAll();
+          showToast('JSON-tiedosto tuotu onnistuneesti.');
+        } catch (err) {
+          showToast('Virheellinen JSON-tiedosto.');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    document.getElementById('btn-reset-defaults').addEventListener('click', () => {
+      state.overriddenDefaults = {};
+      state.customRotations = {};
+      state.roster = deepClone(DEFAULT_ROSTER);
+      state.bench = deepClone(DEFAULT_BENCH);
+      state.libero = deepClone(DEFAULT_LIBERO_SETTINGS);
+      state.labelMode = 'both';
+      state.rotation = '1';
+      state.progress = 0;
+      state.playing = false;
+      persistAll();
+      syncAll();
+      showToast('6 ruutuvihon oletusrotaatiota ja kokoonpano palautettu.');
+    });
+
+    // Tapahtumakuuntelijat pääkäyttöliittymälle
+    modeSyottoBtn.addEventListener('click', () => {
+      state.mode = 'syotto';
+      state.progress = 0;
+      state.playing = false;
+      syncAll();
+      startAnimation(true);
+    });
+
+    modeVastaanottoBtn.addEventListener('click', () => {
+      state.mode = 'vastaanotto';
+      state.progress = 0;
+      state.playing = false;
+      syncAll();
+      startAnimation(true);
+    });
+
+    playPauseBtn.addEventListener('click', () => {
+      if (state.playing) {
+        state.playing = false;
+        updatePlayButton();
+      } else {
+        startAnimation(state.progress >= 0.99);
+      }
+    });
+
+    replayBtn.addEventListener('click', () => {
+      startAnimation(true);
+    });
+
+    stepStartBtn.addEventListener('click', () => {
+      state.playing = false;
+      state.progress = 0;
+      syncAll();
+    });
+
+    stepEndBtn.addEventListener('click', () => {
+      state.playing = false;
+      state.progress = 1;
+      syncAll();
+    });
+
+    sliderEl.addEventListener('input', (e) => {
+      state.playing = false;
+      state.progress = Number(e.target.value) / 100;
+      syncAll();
+    });
+
+    toggleArrowsBtn.addEventListener('click', () => {
+      state.showArrows = !state.showArrows;
+      toggleArrowsBtn.setAttribute('aria-pressed', String(state.showArrows));
+      toggleArrowsBtn.textContent = state.showArrows ? '↗ Reittiviivat: Näkyvissä' : '↗ Reittiviivat: Piilotettu';
+      syncAll();
+    });
+
+    toggleBothBtn.addEventListener('click', () => {
+      state.compareBoth = !state.compareBoth;
+      toggleBothBtn.textContent = state.compareBoth
+        ? 'Palaa yhteen kenttään'
+        : 'Näytä Syöttö & Vastaanotto rinnakkain';
+      syncAll();
+    });
+
+    document.querySelectorAll('.speed-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.speed = Number(btn.dataset.speed) || 1;
+        document.querySelectorAll('.speed-btn').forEach((b) => {
+          b.className = 'speed-btn px-2 py-1 rounded-lg text-slate-300 hover:bg-slate-800 cursor-pointer';
+        });
+        btn.className = 'speed-btn px-2 py-1 rounded-lg bg-slate-800 text-amber-300 font-bold cursor-pointer';
+      });
+    });
+
+    // Alustus
+    initArrowMarkers();
+    syncAll();
+  </script>
+</body>
+</html>
